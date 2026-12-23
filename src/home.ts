@@ -49,8 +49,14 @@ export async function saveDigest(
 ): Promise<string> {
   await ensureHome(home)
   const path = join(home, "digests", `${stamp(now)}.md`)
-  await writePrivate(path, `${text.trim()}\n`)
-  return path
+  try {
+    await writeFile(path, `${text.trim()}\n`, { mode: 0o600, flag: "wx" })
+    return path
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    // Another digest took this second, so use the next one.
+    return saveDigest(home, text, new Date(now.getTime() + 1000))
+  }
 }
 
 /** Newest first. */

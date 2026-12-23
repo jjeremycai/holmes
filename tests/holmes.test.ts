@@ -160,6 +160,13 @@ test("digests are saved privately and read back newest first", async () => {
   ])
 })
 
+test("digests saved in the same second are both kept", async () => {
+  const now = new Date(2027, 0, 1, 8)
+  await Promise.all(["A", "B"].map((text) => saveDigest(home, text, now)))
+  const saved = await latestDigests(home, 5)
+  expect(saved.map((digest) => digest.text).sort()).toEqual(["A\n", "B\n"])
+})
+
 test("starting a digest gathers interests, past digests and bookmarks", async () => {
   await signIn()
   await writeFile(join(home, "interests.md"), "Ceramics")
