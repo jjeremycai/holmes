@@ -1,0 +1,27 @@
+{
+  "name": "holmes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Use X through your agents: a digest instead of a feed, and posting without the numbers.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/server.ts",
+    "./x": "./src/x.ts"
+  },
+  "bin": { "holmes": "src/cli.ts" },
+  "engines": { "bun": ">=1.5" },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.0"
+  }
+}
