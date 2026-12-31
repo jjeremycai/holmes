@@ -44,6 +44,7 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
     const from = required("HOLMES_EMAIL_FROM", address)
     const to = required("HOLMES_EMAIL_TO", address)
     const key = required("RESEND_API_KEY")
+    const reply_to = env.HOLMES_REPLY_TO ? required("HOLMES_REPLY_TO", address) : undefined
     return {
       channel,
       target: fingerprint(channel, to.toLowerCase()),
@@ -59,7 +60,7 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
             "Content-Type": "application/json",
             "Idempotency-Key": fingerprint("email", digestId, to.toLowerCase()),
           },
-          body: JSON.stringify({ from, to: [to], subject: "Holmes · " + digestId.slice(0, 10), text }),
+          body: JSON.stringify({ from, to: [to], reply_to, subject: "Holmes · " + digestId.slice(0, 10), text }),
         })
         if (!response.ok) throw new Error("Email unconfirmed")
         const data = await response.json() as { id?: string }

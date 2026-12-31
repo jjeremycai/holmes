@@ -2,6 +2,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { route, channels } from "./adapters.ts"
 import { latest, pages, Store } from "./digests.ts"
+import { keychain } from "./credentials.ts"
 import { deliveryEnv } from "./preferences.ts"
 import { Service } from "./service.ts"
 
@@ -15,7 +16,9 @@ async function main() {
     db.close()
     return
   }
-  const env = await deliveryEnv(home, process.env)
+  const credentials = (command === "serve" || (command === "send" && args[0] === "--confirm")) &&
+    process.env.HOLMES_CHANNELS === undefined ? await keychain(home).read() : {}
+  const env = await deliveryEnv(home, { ...process.env, ...credentials })
   if (command === "preview" || command === "send") {
     const digest = await latest(home, dir)
     if (!digest) {

@@ -106,6 +106,9 @@ export class Store {
         id TEXT PRIMARY KEY, channel TEXT, digest TEXT, kind TEXT,
         status TEXT, note TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS resolutions (
+        event TEXT PRIMARY KEY, result TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP
+      );
       CREATE TABLE IF NOT EXISTS preferences (
         target TEXT PRIMARY KEY, paused INTEGER DEFAULT 0, digest TEXT, page INTEGER
       );`)
@@ -139,6 +142,16 @@ export class Store {
       "INSERT INTO preferences(target,digest,page) VALUES(?,?,?) ON CONFLICT(target) DO UPDATE SET digest=excluded.digest,page=excluded.page",
       [target, digest, page],
     )
+  }
+  replies(pending = false) {
+    const base = "SELECT e.id,e.created,e.channel,e.digest,substr(e.note,1,4000) AS note,r.result " +
+      "FROM events e LEFT JOIN resolutions r ON r.event=e.id WHERE e.kind='reply' AND e.status='saved' "
+    return this.db.query(base + (pending ? "AND r.event IS NULL ORDER BY e.rowid LIMIT 12" :
+      "ORDER BY e.rowid DESC LIMIT 12")).all()
+  }
+  resolve(id: string, result: string) {
+    return this.db.run("INSERT OR IGNORE INTO resolutions(event,result) SELECT id,? FROM events " +
+      "WHERE id=? AND kind='reply' AND status='saved'", [result,id]).changes === 1
   }
   recent(inbox: boolean) {
     return this.db

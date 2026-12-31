@@ -228,19 +228,26 @@ class Parity(unittest.TestCase):
 
     def test_delivery_preferences(self):
         request = self.settings()
+        request("/control", "POST", headers={}, expected=403, data={"action":"status"})
+        request("/control", "POST", headers=dict(self.local,Origin="https://example.org"), expected=403, data={})
+        request("/control", expected=400)
         request("/delivery", headers={}, expected=403)
         initial = request("/delivery")
         self.assertFalse(any(initial["setup"].values()))
-        self.assertFalse(any(initial["choices"].values()))
+        self.assertEqual(initial["choices"]["listenPort"], "4816")
+        self.assertFalse(any(v for k, v in initial["choices"].items() if k != "listenPort"))
         choices = dict(email=True, address="me@example.com", slack=True, room="D42", user="U42",
                        telegram=True, chat="42", sms=True, phone="+12025550101")
         request("/delivery", "POST", expected=400, data={**choices, "phone": "bad"})
         self.assertFalse((self.home / "delivery.json").exists())
         (self.home / "delivery.json").write_text(json.dumps(choices))
         legacy = request("/delivery")["choices"]
+        choices.update(publicUrl="", listenPort="4816", agent=False, agentBrief="", replyTo="")
         self.assertEqual(legacy, dict(choices, photon=False, photonUser="", linq=False, linqPhone=""))
+        choices.update(agent=True, replyTo="agent@example.org", agentBrief="Draft only.",
+                       publicUrl="https://example.org", listenPort="4907")
         choices.update(photon=True, photonUser="pho_usr_reader", linq=True, linqPhone="+12025550102")
-        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone"):
+        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone", "replyTo", "listenPort", "publicUrl"):
             request("/delivery", "POST", expected=400, data={**choices, key: "bad"})
         self.assertEqual(request("/delivery")["choices"], legacy)
         result = request("/delivery", "POST", data=choices)

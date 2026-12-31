@@ -1,0 +1,66 @@
+import type { Channel } from "./digests.ts"
+import type { Env } from "./credentials.ts"
+
+// Only fixed read-only provider endpoints. Never forward redirects, payloads,
+// credential-bearing URLs or exception messages to the browser.
+export async function probe(channel: Channel, e: Env, request: typeof fetch = fetch) {
+  async function read(url: string, auth?: string, method = "GET") {
+    const response = await request(url, {
+      method, redirect: "error", signal: AbortSignal.timeout(9000),
+      headers: auth ? { Authorization: auth } : {},
+    })
+    const json = await response.json() as Record<string, any>
+    if (!response.ok) {
+      if (channel === "email" && response.status === 401 && json.name === "restricted_api_key")
+        return { restricted: true }
+      throw Error()
+    }
+    return json
+  }
+  switch (channel) {
+    case "email": {
+      const domains = await read("https://api.resend.com/domains", "Bearer " + e.RESEND_API_KEY)
+      if (domains.restricted) return "Resend recognized a send-only key. Domain access is restricted."
+      if (!Array.isArray(domains.data)) throw Error()
+      const domain = e.HOLMES_EMAIL_FROM!.split("@")[1]!.toLowerCase()
+      return domains.data.some(d => d.name === domain && d.status === "verified")
+        ? "Resend connected. Sending domain verified." : "Resend connected. Sending domain unverified."
+    }
+    case "telegram": {
+      if (!/^\d+:[\w-]+$/.test(e.TELEGRAM_BOT_TOKEN!)) throw Error()
+      const api = "https://api.telegram.org/bot" + e.TELEGRAM_BOT_TOKEN
+      const chat = await read(api + "/getChat?chat_id=" + e.HOLMES_TELEGRAM_CHAT_ID)
+      if (!chat.ok || chat.result?.type !== "private" || String(chat.result.id) !== e.HOLMES_TELEGRAM_CHAT_ID) throw Error()
+      return "Telegram connected. Private chat found."
+    }
+    case "slack": {
+      const result = await read("https://slack.com/api/auth.test", "Bearer " + e.SLACK_BOT_TOKEN, "POST")
+      if (!result.ok || !result.user_id) throw Error()
+      return "Slack bot authenticated. Channel permissions unverified."
+    }
+    case "sms": {
+      const sid = e.TWILIO_ACCOUNT_SID!
+      if (!/^AC[a-fA-F0-9]{32}$/.test(sid)) throw Error()
+      const auth = Buffer.from(sid + ":" + e.TWILIO_AUTH_TOKEN).toString("base64")
+      const numbers = await read("https://api.twilio.com/2010-04-01/Accounts/" + sid +
+        "/IncomingPhoneNumbers.json?PhoneNumber=" + encodeURIComponent(e.TWILIO_PHONE_NUMBER!), "Basic " + auth)
+      const sender = numbers.incoming_phone_numbers?.find((n: any) => n.phone_number === e.TWILIO_PHONE_NUMBER)
+      if (!sender?.capabilities?.sms) throw Error()
+      return sender.sms_url === e.TWILIO_WEBHOOK_URL ? "Twilio connected. SMS number and webhook match."
+        : "Twilio connected. Check the incoming webhook URL."
+    }
+    case "photon": {
+      const base = "https://api.photon.codes/v1/projects/" + e.PHOTON_PROJECT_ID + "/users/"
+      const [agent, target] = await Promise.all([e.PHOTON_AGENT_USER_ID, e.HOLMES_PHOTON_USER_ID]
+        .map(id => read(base + id, "Bearer " + e.PHOTON_API_KEY)))
+      if (agent?.id !== e.PHOTON_AGENT_USER_ID || target?.id !== e.HOLMES_PHOTON_USER_ID ||
+          agent?.kind !== "agent" || agent.platform !== target?.platform) throw Error()
+      return "Photon connected. Agent and recipient found on the same platform."
+    }
+    case "linq": {
+      const result = await read("https://api.linqapp.com/api/partner/v3/phone_numbers", "Bearer " + e.LINQ_API_KEY)
+      if (!Array.isArray(result.phone_numbers)) throw Error()
+      return result.phone_numbers.length ? "Linq connected. Sending line found." : "Linq connected. Add a sending line."
+    }
+  }
+}

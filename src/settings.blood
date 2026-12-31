@@ -20,8 +20,7 @@ priv fn respond(fd: std.os.Fd, status: str, mime: str, body: str) needs { std.sy
     std.sys.Net.send(fd, "HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: $mime; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: $policy\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Length: ${body.len()}\r\n\r\n$body") ?? ()
 }
 
-// Only a page served from this listener may change settings. All inputs
-// are fixed choices. No cross-origin access, credentials or arbitrary files.
+// Require the exact loopback host and browser origin for every change.
 priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial: [u8], deadline: u64)
     needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
     let lines = head.split("\r\n")
@@ -59,7 +58,7 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial:
         return respond(fd, "403 Forbidden", "text/plain", "Use the local settings page.")
     }
     let path = request_line[1]
-    if path == "/instructions" || path == "/delivery" {
+    if path == "/instructions" || path == "/delivery" || path == "/control" {
         if !local || (request_line[0] != "GET" && request_line[0] != "POST") {
             return respond(fd, "403 Forbidden", "text/plain", "Use the local settings page.")
         }
@@ -72,6 +71,18 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial:
             return respond(fd, "400 Bad Request", "text/plain", "Invalid settings length.")
         }
         let body = buf.to_str() ?? return respond(fd, "400 Bad Request", "text/plain", "Invalid text.")
+        if path == "/control" {
+            if request_line[0] != "POST" || body.is_empty() {
+                return respond(fd, "400 Bad Request", "text/plain", "Use the control panel.")
+            }
+            let reply = Vec.filled<u8>(1048576, 0)
+            let size = System.control(body, mut reply.items.slice_mut(0, 1048576))
+            if size <= 0 {
+                return respond(fd, "503 Service Unavailable", "text/plain", "The channel service is unavailable. Open the full Holmes installation.")
+            }
+            let json = std.text.from_utf8_slice(reply[..size.to_u64()]) ?? fail problem("Invalid channel response.")
+            return respond(fd, "200 OK", "application/json", json)
+        }
         return edit_settings(fd, home, path, request_line[0] == "POST", body)?
     }
     if request_line[0] == "GET" && path == "/" {

@@ -16,6 +16,11 @@ priv struct Delivery {
     photonUser: str = ""
     linq: bool = false
     linqPhone: str = ""
+    publicUrl: str = ""
+    listenPort: str = "4816"
+    agent: bool = false
+    agentBrief: str = ""
+    replyTo: str = ""
 }
 
 @derive(std.Json, Copy)
@@ -90,6 +95,16 @@ priv fn valid_photon_user(id: str) -> bool {
 }
 
 priv fn delivery_error(d: Delivery) -> str {
+    if !numeric(d.listenPort) { return "Enter a listener port." }
+    let port = std.json.decode<u16>(d.listenPort) ?? return "Use a port from 1024 to 65535."
+    if port < 1024 { return "Use a port from 1024 to 65535." }
+    if !d.publicUrl.is_empty() && (!d.publicUrl.starts_with("https://") || d.publicUrl.len() < 9 ||
+        d.publicUrl.contains("?") || d.publicUrl.contains("#") || d.publicUrl.contains("@") ||
+        d.publicUrl.contains(" ") || d.publicUrl.len() > 512) { return "Enter a public HTTPS base URL." }
+    if d.agentBrief.len() > 4096 { return "Keep reply instructions under 4 KB." }
+    if d.agent && d.email && !d.replyTo.is_empty() && !valid_address(d.replyTo) {
+        return "Enter an email inbox your agent can read."
+    }
     if d.email && !valid_address(d.address) { return "Enter one email address." }
     if d.telegram && (!numeric(d.chat) || d.chat.starts_with("0")) { return "Enter a private Telegram chat ID." }
     if d.slack && (!valid_id(d.room, "DCG") || !valid_id(d.user, "UW")) { return "Check the Slack channel and user IDs." }
