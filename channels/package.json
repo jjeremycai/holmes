@@ -13,10 +13,13 @@
     "@chat-adapter/telegram": "4.49.0",
     "@chat-adapter/twilio": "4.49.0",
     "@linqapp/chat-sdk-adapter": "0.6.1",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@photon-ai/chat-adapter": "0.6.2",
-    "chat": "4.49.0"
+    "chat": "4.49.0",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/bun": "^1.5.0",
     "standardwebhooks": "1.4.2",
     "typescript": "^7.1.0"
