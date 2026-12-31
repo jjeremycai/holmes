@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { signTwilioRequest } from "@chat-adapter/twilio/webhook"
 import { channels, route } from "../src/adapters.ts"
 import { latest, pages, Store, type Channel } from "../src/digests.ts"
+import { deliveryEnv } from "../src/preferences.ts"
 import { Service } from "../src/service.ts"
 
 const config = {
@@ -25,7 +26,7 @@ const config = {
 }
 const sample = { id: "2026-12-31-080000", body: "News from the kiln ☀️" }
 let home: string, mock: ReturnType<typeof Bun.serve>, service: Service, url: string
-let sent: { path: string; fields: Record<string, string> }[]
+let sent: { path: string; fields: Record<string, string | string[]> }[]
 let n = 10
 const make = () =>
   new Service(
@@ -55,6 +56,11 @@ beforeEach(async () => {
       if (path.endsWith("/users.info"))
         return Response.json({ ok: true, user: { id: "U42", name: "person", is_bot: false } })
       sent.push({ path, fields })
+      if (path === "/emails") {
+        if (!req.headers.get("idempotency-key") || req.headers.get("authorization") !== "Bearer fixture")
+          return new Response("Invalid", { status: 400 })
+        return Response.json({ id: "test-id" })
+      }
       if (path.endsWith("/sendMessage"))
         return Response.json({
           ok: true,
@@ -262,4 +268,36 @@ test("CLI preview needs no credentials and a delivery requires explicit confirma
   const send = Bun.spawnSync([...cmd, "send"], { env })
   expect(send.exitCode).toBe(1)
   expect(send.stderr.toString()).toContain("--confirm")
+})
+
+test("email only sends one plain text digest and never exposes a webhook", async () => {
+  await service.close()
+  const settings = { email: true, address: "reader@example.org", slack: false, sms: false, telegram: false }
+  await writeFile(join(home, "delivery.json"), JSON.stringify(settings))
+  const env = await deliveryEnv(home, { RESEND_API_KEY: "fixture", HOLMES_EMAIL_FROM: "from@example.org" })
+  expect(channels(env)).toEqual(["email"])
+  expect(await deliveryEnv(home, config)).toBe(config)
+  const dest = route("email", env, url)
+  service = new Service(home, [dest])
+  const digest = { ...sample, body: "<b>Hi</b> " + "text ".repeat(1100) }
+  expect((await service.deliver(digest))[0]?.status).toBe("accepted")
+  expect(sent).toEqual([{ path: "/emails", fields: {
+    from: "from@example.org", to: ["reader@example.org"], subject: "Holmes · 2026-12-31", text: digest.body,
+  } }])
+  const denied = await service.webhook(new Request(url + "/webhooks/email", { method: "POST" }))
+  expect(denied.status).toBe(404)
+  await service.close()
+  service = new Service(home, [dest])
+  expect((await service.deliver(digest))[0]?.status).toBe("already attempted")
+  expect(sent).toHaveLength(1)
+})
+
+test("invalid recipients and incomplete email responses fail closed", async () => {
+  const env = { HOLMES_EMAIL_FROM: "from@example.org", HOLMES_EMAIL_TO: "me@example.org", RESEND_API_KEY: "invalid" }
+  expect(() => route("email", { ...env, HOLMES_EMAIL_TO: "a@example.org,b@example.org" }, url)).toThrow()
+  expect(() => route("email", { ...env, RESEND_API_KEY: "" }, url)).toThrow()
+  await service.close()
+  service = new Service(home, [route("email", env, url), route("telegram", config, url)])
+  expect((await service.deliver(sample)).map((result) => result.status)).toEqual(["uncertain", "accepted"])
+  expect((await service.deliver(sample))[0]?.status).toBe("already attempted")
 })

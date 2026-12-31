@@ -5,27 +5,30 @@ import { ConsoleLogger, type Adapter, type Message } from "chat"
 import { fingerprint, type Channel } from "./digests.ts"
 
 type Env = Record<string, string | undefined>
-export type Route = {
-  channel: Channel
+type Destination = {
   target: string
-  adapter: Adapter
-  accepts(thread: string, message: Message): boolean
   send(text: string, thread?: string): Promise<void>
 }
+export type Route = Destination & {
+  channel: Exclude<Channel, "email">
+  adapter: Adapter
+  accepts(thread: string, message: Message): boolean
+}
+export type Outbound = Route | (Destination & { channel: "email" })
 
 const logger = new ConsoleLogger("silent")
 const phone = /^\+[1-9]\d{7,14}$/
 export function channels(env: Env): Channel[] {
   const names = [...new Set(env.HOLMES_CHANNELS?.split(",").map((s) => s.trim()) ?? [])]
-  if (!names.length || !names.every((n) => n === "telegram" || n === "sms" || n === "slack")) {
-    throw new Error("Set HOLMES_CHANNELS to telegram, sms or slack, separated by commas.")
+  if (!names.length || !names.every((n) => n === "telegram" || n === "sms" || n === "slack" || n === "email")) {
+    throw new Error("Set HOLMES_CHANNELS to email, telegram, sms or slack, separated by commas.")
   }
   return names as Channel[]
 }
 
 // Test servers are injected in process. The CLI never takes API URLs from
 // message content, environment overrides, forwarded headers or command flags.
-export function route(channel: Channel, env: Env, loopback?: string): Route {
+export function route(channel: Channel, env: Env, loopback?: string): Outbound {
   if (loopback && !/^http:\/\/127\.0\.0\.1:\d+$/.test(loopback))
     throw new Error("Invalid test endpoint")
   function required(key: string, pattern = /^\S+$/) {
@@ -34,6 +37,36 @@ export function route(channel: Channel, env: Env, loopback?: string): Route {
     return value
   }
 
+  if (channel === "email") {
+    const address = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
+    const from = required("HOLMES_EMAIL_FROM", address)
+    const to = required("HOLMES_EMAIL_TO", address)
+    const key = required("RESEND_API_KEY")
+    return {
+      channel,
+      target: fingerprint(channel, to.toLowerCase()),
+      async send(text, digestId) {
+        if (!digestId || !/^\d{4}-\d{2}-\d{2}-\d{6}$/.test(digestId))
+          throw new Error("Missing digest date")
+        const response = await fetch((loopback ?? "https://api.resend.com") + "/emails", {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            Authorization: "Bearer " + key,
+            "Content-Type": "application/json",
+            "Idempotency-Key": fingerprint("email", digestId, to.toLowerCase()),
+          },
+          body: JSON.stringify({ from, to: [to], subject: "Holmes · " + digestId.slice(0, 10), text }),
+        })
+        if (!response.ok) throw new Error("Email unconfirmed")
+        const data = await response.json() as { id?: string }
+        if (typeof data.id !== "string" || !data.id) throw new Error("Email unconfirmed")
+      },
+    }
+  }
+
+  const chatChannel = channel
   function bind(
     adapter: Adapter,
     thread: string,
@@ -41,7 +74,7 @@ export function route(channel: Channel, env: Env, loopback?: string): Route {
     matches: (id: string) => boolean,
   ): Route {
     return {
-      channel,
+      channel: chatChannel,
       adapter,
       target: fingerprint(channel, thread, owner),
       accepts(id, message) {

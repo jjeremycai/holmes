@@ -6,35 +6,35 @@ priv const PAGE: str = r##"<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>X connections · Holmes</title>
+<title>Settings · Holmes</title>
 <style>
 :root{color-scheme:dark;--bg:#000;--ink:#fafafa;--muted:#b1b1b1;--red:#fc0200;--line:#303030}
 *{box-sizing:border-box}
-body{margin:auto;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;width:min(760px,90%);background:var(--bg);color:var(--ink);font:14px/1.55 ui-monospace,"SF Mono",Menlo,monospace}
+body{margin:auto;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;width:min(760px,90%);background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 header,footer,.task,.pair,.device,.notice{display:flex;align-items:center}
 header,footer{justify-content:space-between;gap:14px}
 header{margin:30px 0 0}
 /* Two windows onto the same 2172 x 724 artwork used in the README. */
 .art{display:block;overflow:hidden;height:auto;stroke:none}
-.wordmark{width:min(218px,53vw);margin-left:-4px}
+.wordmark{width:min(171px,48vw);margin-left:-4px}
 .hand{width:min(175px,42vw);margin:auto auto 0}
 svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.device{gap:9px;font-size:12px;color:var(--muted)}
+.device{gap:9px;font-size:14px;color:var(--muted)}
 .device svg{width:17px}
-h1{margin:32px 0 6px;font:900 clamp(29px,5vw,43px)/1.07 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.055em}
+h1{margin:28px 0 7px;font:400 clamp(33px,5vw,44px)/1.1 Georgia,"Times New Roman",serif;letter-spacing:-.045em}
 h1 span{color:var(--red)}
 p{margin:0;color:var(--muted)}
 fieldset{min-width:0;padding:0;margin:14px 0 0;border:0}
 .task{padding:17px 0;gap:18px;border-bottom:1px solid var(--line)}
 .task svg{color:var(--red)}
-.task b{font-size:16px;letter-spacing:-.4px}
-.task p{font-size:13px;margin-top:3px}
+b{font-weight:600;letter-spacing:-.02em}.task b{font-size:18px}
+.task p{font-size:15px;margin-top:3px}
 .pair{margin-left:auto;position:relative;border:1px solid #454545;border-radius:4px}
 label,button{font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 label{position:relative}
-input{position:absolute;inset:0;margin:0;opacity:0;width:100%;height:100%;cursor:pointer}
-label span{display:block;padding:9px 0;width:98px;text-align:center;color:var(--muted)}
-label:hover span,.reset:hover{color:var(--ink);background:#1b1b1b}
+input[type=radio]{position:absolute;inset:0;margin:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.pair label span{display:block;padding:9px 0;width:98px;text-align:center;color:var(--muted)}
+.pair label:hover span,.reset:hover{color:var(--ink);background:#1b1b1b}
 input:checked+span,.primary{background:var(--red);color:var(--bg);border-radius:3px}
 input:checked+span{box-shadow:0 0 0 1px var(--red)}
 input:focus-visible+span,button:focus-visible{outline:2px solid white;outline-offset:4px}
@@ -42,24 +42,60 @@ input:focus-visible+span,button:focus-visible{outline:2px solid white;outline-of
 .notice svg{color:var(--red);width:19px;height:20px}
 .notice b{color:var(--ink);font-size:14px}
 .notice p{margin-top:4px;color:var(--muted)}
-code{color:var(--ink);font:inherit;overflow-wrap:anywhere}
+code{color:var(--ink);font: .9em ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
 [hidden]{display:none}
-.notes{font-size:12px;line-height:1.7;margin-top:16px}
+.notes{font-size:14px;line-height:1.7;margin-top:16px}
 footer{border-top:1px solid var(--line);padding:20px 0 32px;margin-top:22px}
 button{border:0;background:none;color:var(--muted);padding:12px 18px}
 .reset{padding-inline:5px}
 .primary:hover{background:var(--ink)}
 .primary:disabled{background:#303030;color:var(--muted);cursor:default}
-output{margin-left:auto;font-size:12px;color:var(--muted)}
+output{margin-left:auto;font-size:14px;color:var(--muted)}
 output.error{color:var(--red)}
+nav{display:flex;gap:28px;border-bottom:1px solid var(--line);margin-top:21px}
+nav a{font-size:16px;font-weight:500;color:var(--muted);padding:10px 0 13px;text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+nav a:hover,nav a[aria-current]{color:white}
+nav a[aria-current]{border-color:var(--red)}
+a{color:var(--ink);text-underline-offset:3px}
+textarea,.entry input{width:100%;border:1px solid #424242;border-radius:5px;background:#101010;color:var(--ink);font:inherit;line-height:1.55;padding:12px 14px;display:block}
+textarea{resize:vertical;min-height:180px}
+textarea:focus,.entry input:focus{outline:1px solid var(--red);border-color:var(--red)}
+.entry{display:grid;gap:6px;margin:16px 0}
+.entry label{font-size:15px;cursor:auto}
+.entry input{padding:9px 12px}
+.entry small,.subtle{font-size:14px;color:var(--muted)}
+details{border-bottom:1px solid var(--line);padding:17px 0}
+summary{font-size:16px;font-weight:550;list-style:none;cursor:pointer;display:flex;gap:10px;align-items:center}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font:400 22px/1 -apple-system,sans-serif;margin-left:auto;color:var(--muted)}
+details[open] summary:after{content:"−"}
+details p{font-size:15px;margin-top:10px}
+details p+p{margin-top:6px}
+pre{white-space:pre-wrap;max-height:235px;overflow:auto;background:#111;padding:14px;font:15px/1.55 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+.secondary{padding:8px 15px;border:1px solid #494949;border-radius:4px;color:var(--ink)}
+.secondary:hover{border-color:var(--ink)}
+#agentForm footer,#deliveryForm footer{border:0;padding-top:0}
+.channel{border-bottom:1px solid var(--line);padding:16px 0}
+.channel>label{display:flex;align-items:center;justify-content:space-between;gap:14px;font-size:18px}
+.channel small{display:block;color:var(--muted);font-size:14px;font-weight:400;margin-top:3px}
+.channel input[type=checkbox]{appearance:none;background:#343434;flex:none;margin:0;width:45px;height:26px;padding:3px;cursor:pointer;border-radius:24px}
+.channel input[type=checkbox]:before{content:"";display:block;width:20px;height:20px;border-radius:50%;background:#ddd}
+.channel input[type=checkbox]:checked{background:var(--red)}
+.channel input[type=checkbox]:checked:before{transform:translateX(19px);background:#000}
+.channel .subtle{margin:8px 0;overflow-wrap:anywhere}
+#override{margin-top:13px;color:var(--ink)}
+#agentForm textarea::placeholder{color:#888}
 @media(max-width:650px){
+ nav{gap:18px;margin-top:14px}nav a{font-size:14px} .task p{font-size:14px}
+ #deliveryForm footer,#agentForm footer{justify-content:flex-end}
+
  header{margin-top:20px}h1{margin-top:22px}.device{gap:5px;font-size:11px}fieldset{margin-top:12px}
  .task{flex-wrap:wrap;gap:13px;padding:19px 0}.task div:first-of-type{flex:1}
- .pair{width:100%}label{flex:1}label span{width:100%;padding:11px 0}
+ .pair{width:100%}.pair label{flex:1}.pair label span{width:100%;padding:11px 0}
  footer{flex-wrap:wrap;gap:8px}output{order:3;width:100%;text-align:right}
- button{font-size:13px;padding:12px}.notice{padding:13px 10px}
+ button{font-size:14px;padding:12px}.notice{padding:13px 10px}
 }
-@media(max-width:390px){header{flex-wrap:wrap;gap:3px}.device{font-size:10px}.device svg{width:13px}}
+@media(max-width:390px){nav{gap:12px}nav a{font-size:13px}header{flex-wrap:wrap;gap:3px}.device{font-size:10px}.device svg{width:13px}}
 </style>
 </head>
 <body>
@@ -69,7 +105,13 @@ output.error{color:var(--red)}
 </svg>
 <div class="device"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>This device</div>
 </header>
+<nav aria-label="Settings">
+<a href="#connections" aria-current="page">X connections</a>
+<a href="#instructions">Instructions</a>
+<a href="#delivery">Delivery</a>
+</nav>
 <main>
+<section id="connections">
 <h1>X connections<span>.</span></h1>
 <p>Choose how Holmes uses X for each task.</p>
 <form>
@@ -111,11 +153,51 @@ output.error{color:var(--red)}
 </footer>
 </fieldset>
 </form>
+</section>
+<section id="instructions" hidden>
+<h1>Agent instructions<span>.</span></h1>
+<p>Tell Holmes what you want to read and what to skip.</p>
+<form id="agentForm">
+<fieldset disabled>
+<div class="entry">
+<label for="brief">Your digest instructions</label>
+<textarea id="brief" rows="7" maxlength="32768" placeholder="Follow hardware launches and firsthand accounts from founders. Skip engagement bait. Give me five links and flag mentions worth answering."></textarea>
+<small>Saved in <code>interests.md</code> on this device. Your agent reads it when it calls <code>digest_start</code>.</small>
+</div>
+<details>
+<summary>Set up a browser or API routine</summary>
+<p>Save your X connections first. Add <code>holmes feed</code> as an MCP server on the computer running the routine. Use the full path to the executable.</p>
+<p>In Aside, open Settings → Routines. Set the schedule there and paste this prompt. Browser tasks require a signed-in X session.</p>
+<pre id="routine"></pre>
+<button class="secondary" type="button" id="copy">Copy routine prompt</button>
+</details>
+<footer><output role="status"></output><button class="primary">Save instructions</button></footer>
+</fieldset>
+</form>
+</section>
+<section id="delivery" hidden>
+<h1>Digest delivery<span>.</span></h1>
+<p>Choose where the standalone sender delivers your next digest.</p>
+<p id="override" hidden>This process has <code>HOLMES_CHANNELS</code> set. Unset it in the sender to use these choices.</p>
+<form id="deliveryForm">
+<fieldset disabled>
+<div id="destinations"></div>
+<details>
+<summary>Run the sender and receive replies</summary>
+<p>In the repo, run <code>cd channels</code> and <code>bun install --frozen-lockfile</code>. Supply credentials privately to the sender. This page checks which settings are present in its own environment. It never tests access or sends a message.</p>
+<p>Run <code>bun src/cli.ts preview</code> to inspect your latest saved digest. To deliver it to all selected destinations, run <code>bun src/cli.ts send --confirm</code> after each save. Use the same Holmes folder as your routine.</p>
+<p>For replies, run <code>bun src/cli.ts serve</code> and forward only the webhook paths over HTTPS to <code>127.0.0.1:4816</code>. Restart the listener after changing destinations. Chats support LATEST, PAUSE, RESUME and HELP. Other replies go to your local inbox.</p>
+</details>
+<p class="notes subtle">Saving updates future sender runs. It won’t send a digest, schedule delivery or change an existing hosted email routine.</p>
+<footer><output role="status"></output><button class="primary">Save delivery</button></footer>
+</fieldset>
+</form>
+</section>
 </main>
 <svg class="art hand" viewBox="260 310 510 414" aria-hidden="true"><use href="#artwork"/></svg>
 <script>
 const el = selector => document.querySelector(selector)
-const form = el('form'), fields = el('fieldset'), statusText = el('output')
+const form = el('#connections form'), fields = form.querySelector('fieldset'), statusText = form.querySelector('output')
 const names = ['feed','bookmarks','posting']
 const selected = () => names.map(key => form.elements.namedItem(key).value)
 let saved
@@ -162,6 +244,146 @@ el('.reset').onclick = () => {
 }
 form.onsubmit = event => {event.preventDefault(); sync(true)}
 sync(false)
+const connectors = [
+  ['email','Email','One plain-text digest via Resend. Set HOLMES_EMAIL_FROM and RESEND_API_KEY in the sender environment.',
+    [['address','Recipient email','email','you@example.com']]],
+  ['telegram','Telegram','Start a private chat with your bot. Set TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET_TOKEN. Register /webhooks/telegram with that secret.',
+    [['chat','Private chat ID','text','123456789']]],
+  ['slack','Slack','Invite the bot to a private channel or DM. Set SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET. Subscribe to messages at /webhooks/slack. Everyone in the conversation can read the digest.',
+    [['room','Channel or DM ID','text','D0123456789'],['user','User ID allowed to reply','text','U0123456789']]],
+  ['sms','SMS','Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER and TWILIO_WEBHOOK_URL. Point incoming messages to /webhooks/sms. Reply MORE for later parts. Carrier charges may apply.',
+    [['phone','Recipient phone number','tel','+12025550100']]]
+]
+function makeNode(parent, tag, text, cls) {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (cls) node.className = cls
+  parent.append(node)
+  return node
+}
+for (const [id,name,hint,inputs] of connectors) {
+  const row = makeNode(el('#destinations'),'div','','channel')
+  const label = makeNode(row,'label')
+  const title = makeNode(label,'span',name)
+  makeNode(title,'small').id = id + 'Status'
+  const toggle = makeNode(label,'input')
+  toggle.type = 'checkbox'
+  toggle.id = id
+  toggle.setAttribute('aria-label',name)
+  const panel = makeNode(row,'div')
+  panel.id = id + 'Setup'
+  toggle.setAttribute('aria-controls',panel.id)
+  panel.hidden = true
+  for (const [key,caption,type,example] of inputs) {
+    const entry = makeNode(panel,'div','','entry')
+    makeNode(entry,'label',caption).htmlFor = key
+    const field = makeNode(entry,'input')
+    Object.assign(field,{type,id:key,placeholder:example,maxLength:254,autocomplete:'off'})
+  }
+  makeNode(panel,'p',hint,'subtle')
+}
+async function request(path,data) {
+  const options = {headers:{'X-Holmes':'settings'}}
+  if (data) {
+    options.method = 'POST'
+    options.headers['Content-Type'] = 'application/json'
+    options.body = JSON.stringify(data)
+  }
+  const result = await fetch('/'+path,options)
+  if (!result.ok) throw new Error(await result.text())
+  return result.json()
+}
+const brief = el('#brief')
+const agentForm = el('#agentForm')
+const deliveryForm = el('#deliveryForm')
+let originalText, delivery
+function readChoices() {
+  const choices = {}
+  for (const [id,,,inputs] of connectors) {
+    choices[id] = el('#'+id).checked
+    for (const [key] of inputs) choices[key] = el('#'+key).value.trim()
+  }
+  return choices
+}
+function showSetup() {
+  const choices = readChoices()
+  for (const [id,,,inputs] of connectors) {
+    const active = choices[id]
+    el('#'+id+'Setup').hidden = !active
+    for (const [key] of inputs) {
+      el('#'+key).disabled = !active
+      el('#'+key).required = active
+    }
+    el('#'+id+'Status').textContent = !active ? 'Off' :
+      delivery.setup[id] ? 'Environment settings present · access unverified' : 'Credentials needed'
+  }
+}
+function message(owner,text,error=false) {
+  const status = owner.querySelector('output')
+  status.textContent = text
+  status.classList.toggle('error',error)
+}
+function changed(owner) {
+  if (owner === deliveryForm) showSetup()
+  const dirty = owner === agentForm ? originalText !== brief.value :
+    Object.entries(readChoices()).some(([key,v]) => delivery.choices[key] !== v)
+  owner.querySelector('.primary').disabled = !dirty
+  message(owner,dirty ? 'Unsaved changes' : '')
+}
+async function update(owner,write) {
+  const agent = owner === agentForm
+  const fieldset = owner.querySelector('fieldset')
+  fieldset.disabled = true
+  try {
+    const data = write ? (agent ? {text:brief.value, previous:originalText} : readChoices()) : null
+    const result = await request(agent ? 'instructions' : 'delivery',data)
+    if (agent) {
+      originalText = result.text
+      brief.value = result.text
+      el('#routine').textContent = result.prompt
+    } else {
+      delivery = result
+      for (const [key,value] of Object.entries(result.choices)) {
+        el('#'+key)[typeof value === 'boolean' ? 'checked' : 'value'] = value
+      }
+      el('#override').hidden = !result.setup.overrideActive
+      showSetup()
+    }
+    fieldset.disabled = false
+    owner.querySelector('.primary').disabled = true
+    message(owner,write ? 'Saved on this device' : '')
+  } catch(error) {
+    fieldset.disabled = !write
+    message(owner,error.message,true)
+  }
+}
+for (const owner of [agentForm,deliveryForm]) {
+  owner.oninput = () => changed(owner)
+  owner.onsubmit = event => {event.preventDefault(); update(owner,true)}
+}
+el('#copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(el('#routine').textContent)
+    el('#copy').textContent = 'Copied'
+  } catch {
+    const selection = window.getSelection()
+    selection.selectAllChildren(el('#routine'))
+    el('#copy').textContent = 'Select and copy the prompt above'
+  }
+}
+function navigate() {
+  const hash = ['#instructions','#delivery'].includes(location.hash) ? location.hash : '#connections'
+  for (const section of document.querySelectorAll('section')) section.hidden = '#'+section.id !== hash
+  for (const link of document.querySelectorAll('nav a')) {
+    if (link.hash === hash) link.setAttribute('aria-current','page')
+    else link.removeAttribute('aria-current')
+  }
+  if (hash === '#instructions' && originalText === undefined) update(agentForm,false)
+  if (hash === '#delivery' && !delivery) update(deliveryForm,false)
+  window.scrollTo(0,0)
+}
+window.onhashchange = navigate
+navigate()
 </script>
 </body>
 </html>"##

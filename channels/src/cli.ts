@@ -2,6 +2,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { route, channels } from "./adapters.ts"
 import { latest, pages, Store } from "./digests.ts"
+import { deliveryEnv } from "./preferences.ts"
 import { Service } from "./service.ts"
 
 async function main() {
@@ -14,13 +15,14 @@ async function main() {
     db.close()
     return
   }
+  const env = await deliveryEnv(home, process.env)
   if (command === "preview" || command === "send") {
     const digest = await latest(home, dir)
     if (!digest) {
       console.log("No saved digest.")
       return
     }
-    const names = channels(process.env)
+    const names = channels(env)
     if (command === "preview") {
       console.log(
         JSON.stringify(
@@ -35,7 +37,7 @@ async function main() {
       throw new Error("Use send --confirm to deliver the latest digest.")
     const service = new Service(
       home,
-      names.map((name) => route(name, process.env)),
+      names.map((name) => route(name, env)),
       dir,
     )
     try {
@@ -52,11 +54,9 @@ async function main() {
   }
   const port = Number(process.env.HOLMES_CHANNEL_PORT ?? 4816)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid port.")
-  const service = new Service(
-    home,
-    channels(process.env).map((name) => route(name, process.env)),
-    dir,
-  )
+  const replies = channels(env).filter((name) => name !== "email")
+  if (!replies.length) throw new Error("Set HOLMES_CHANNELS to at least one chat for webhooks.")
+  const service = new Service(home, replies.map((name) => route(name, env)), dir)
   await service.start()
   const server = Bun.serve({
     hostname: "127.0.0.1",

@@ -4,7 +4,7 @@ import { open, readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { createHash } from "node:crypto"
 
-export type Channel = "telegram" | "slack" | "sms"
+export type Channel = "telegram" | "slack" | "sms" | "email"
 export type Digest = { id: string; body: string }
 
 export function fingerprint(...parts: string[]) {
@@ -60,6 +60,7 @@ export async function latest(
 // untrusted quoted posts from turning into Slack user or broadcast mentions.
 export function pages(digest: Digest, channel: Channel) {
   let text = digest.body.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)")
+  if (channel === "email") return [text]
   if (channel === "slack") {
     text = text
       .replaceAll("&", "&amp;")

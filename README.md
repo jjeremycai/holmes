@@ -70,7 +70,7 @@ For posting or bookmarking, omit `--read-only`. A successful login replaces the 
 
 ### 2. Say what you care about
 
-Write it in plain words in `~/.holmes/interests.md`:
+Open **Instructions** in `./holmes settings`. Describe the topics, people and stories you care about. Holmes saves the text in `~/.holmes/interests.md` and includes it each time the agent calls `digest_start`. You can also edit the file directly.
 
 ```md
 I run a small ceramics studio. I care about glazes, kilns, craft business
@@ -91,7 +91,7 @@ Existing Bun setups can keep running `bun /path/to/holmes/src/cli.ts read` or `p
 
 ### 4. Schedule the digest
 
-If you saved preferences, use [the prompt for your selections](prompts/routed.md) with `feed`. The two original prompts below assume you have never saved settings.
+If you saved preferences, open **Instructions → Set up a browser or API routine**. Copy [the routine prompt](prompts/routed.md) into a scheduled task with access to `holmes feed`. The schedule belongs to your agent. The two original prompts below assume you have never saved settings.
 
 For **API reads**, give your agent only `feed` and schedule [the API prompt](prompts/feed.md). Each call to [`timeline_read`](https://docs.x.com/x-api/users/get-timeline) or [`mentions_read`](https://docs.x.com/x-api/users/get-mentions) reads one page. Both accept `count` (5 to 100, default 10), `sinceId` (a quoted post ID) and `media` (default false). Media adds links, preview URLs and alt text when available. A page can miss parts of a thread. No browser, cookies or page rendering are involved.
 
@@ -99,7 +99,9 @@ For **browser reads**, give your signed-in agent only `read` and schedule [the o
 
 ### 5. Deliver the digest
 
-The optional [channel service](channels/README.md) delivers saved digests to Telegram, Slack and SMS through Twilio. It accepts commands and saves replies in a local inbox. It runs separately with Bun and Vercel’s Chat SDK. Preview a digest before connecting any accounts.
+Open **Delivery** in `./holmes settings` to select email, Telegram, Slack or SMS and enter your destinations. The [channel service](channels/README.md) runs separately with Bun. It sends plain-text email through Resend and handles two-way chat through Vercel’s Chat SDK. Supply credentials to the sender privately. Saving choices sends nothing.
+
+Run `bun src/cli.ts preview` from `channels/` to check the latest saved digest. Delivery and chat replies each need their own command. Existing hosted email routines run independently.
 
 ## Safety
 
@@ -129,6 +131,8 @@ bun run check
 bun test ./tests
 python3 tests/parity.py
 ```
+
+After changing the banner or routine prompt, run `python3 assets/embed.py` before building.
 
 The original local TypeScript implementation lives in `tests/reference`. The integration suite compares MCP messages and uses a temporary build with a local HTTPS server for X requests. It creates disposable homes and uses no real X account.
 

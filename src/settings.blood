@@ -22,19 +22,29 @@ priv fn respond(fd: std.os.Fd, status: str, mime: str, body: str) needs { std.sy
 
 // Only a page served from this listener may change settings. All inputs
 // are fixed choices. No cross-origin access, credentials or arbitrary files.
-priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str)
-    needs { std.sys.Net, std.sys.Fs, System } fails { Problem } {
+priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial: [u8], deadline: u64)
+    needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
     let lines = head.split("\r\n")
     let request_line = lines[0].split(" ")
     if request_line.len() != 3 { return respond(fd, "400 Bad Request", "text/plain", "Invalid request.") }
     let has_host = false
     let has_origin = false
     let local = false
+    let length: u64 = 0
+    let has_length = false
     for i in 1..lines.len() {
         let line = lines[i]
         let index = line.find(":") ?? continue
         let key = std.text.ascii_lower_str(line[..index].clone())
         let value = clean(line[index + 1..].clone())
+        if key == "transfer-encoding" || (key == "content-length" && has_length) {
+            return respond(fd, "400 Bad Request", "text/plain", "Invalid framing.")
+        }
+        if key == "content-length" {
+            has_length = true
+            length = std.json.decode<u64>(value) ?? return respond(fd, "400 Bad Request", "text/plain", "Invalid length.")
+            if length > 131072 { return respond(fd, "413 Content Too Large", "text/plain", "Settings too large.") }
+        }
         if key == "host" {
             if has_host || value != host { return respond(fd, "403 Forbidden", "text/plain", "Invalid host.") }
             has_host = true
@@ -49,6 +59,21 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str)
         return respond(fd, "403 Forbidden", "text/plain", "Use the local settings page.")
     }
     let path = request_line[1]
+    if path == "/instructions" || path == "/delivery" {
+        if !local || (request_line[0] != "GET" && request_line[0] != "POST") {
+            return respond(fd, "403 Forbidden", "text/plain", "Use the local settings page.")
+        }
+        let buf = std.bytes.Bytes.new()
+        buf.push_bytes(initial)
+        while buf.len() < length && readable(fd, deadline) {
+            if (std.sys.Net.recv_upto(fd, mut buf, length - buf.len()) ?? 0) == 0 { break }
+        }
+        if buf.len() != length || (path == "/delivery" && length > 16384) {
+            return respond(fd, "400 Bad Request", "text/plain", "Invalid settings length.")
+        }
+        let body = buf.to_str() ?? return respond(fd, "400 Bad Request", "text/plain", "Invalid text.")
+        return edit_settings(fd, home, path, request_line[0] == "POST", body)?
+    }
     if request_line[0] == "GET" && path == "/" {
         return respond(fd, "200 OK", "text/html", PAGE.replace("@HERO@", HERO))
     }
@@ -67,7 +92,7 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str)
 }
 
 priv fn settings(home: str, port: u16)
-    needs { std.sys.Clock, std.sys.Net, std.sys.Stdio, std.sys.Fs, System } fails { Problem } {
+    needs { std.sys.Clock, std.sys.Net, std.sys.Stdio, std.sys.Fs, std.sys.Env, System } fails { Problem } {
     let err = problem("Cannot start settings on 127.0.0.1:$port. Try another port.")
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), .{}) ?? fail err
     defer { std.sys.Net.close(move listener) ?? () }
@@ -81,9 +106,11 @@ priv fn settings(home: str, port: u16)
         let buf = std.bytes.Bytes.new()
         while buf.len() < 16384 && readable(client, deadline) {
             if (std.sys.Net.recv_upto(client, mut buf, 16384 - buf.len()) ?? 0) == 0 { break }
-            let raw = buf.to_str() ?? break
-            let end = raw.find("\r\n\r\n") ?? continue
-            if (try handle_settings(client, home, host, raw[..end])) is .Err(reason) {
+            let raw = buf.view_of()
+            let end = std.bytes.find(raw, 0, raw.len(), "\r\n\r\n")
+            if end == raw.len() { continue }
+            let head = std.text.from_utf8_slice(raw[..end]) ?? break
+            if (try handle_settings(client, home, host, head, raw[end + 4..], deadline)) is .Err(reason) {
                 respond(client, "500 Internal Server Error", "text/plain", reason.message)
             }
             break

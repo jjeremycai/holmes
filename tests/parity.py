@@ -171,10 +171,11 @@ class Parity(unittest.TestCase):
         self.assertEqual(url.hostname, "127.0.0.1")
         self.local = {"Origin": "http://" + url.netloc, "X-Holmes": "settings"}
 
-        def request(path="/routes", method="GET", headers=None, expected=200):
+        def request(path="/routes", method="GET", headers=None, expected=200, data=None):
             conn = http.client.HTTPConnection(url.hostname, url.port, timeout=5)
             try:
-                conn.request(method, path, headers=self.local if headers is None else headers)
+                body = None if data is None else json.dumps(data, ensure_ascii=False).encode()
+                conn.request(method, path, body=body, headers=self.local if headers is None else headers)
                 response = conn.getresponse()
                 body = response.read()
                 self.assertEqual(response.status, expected, body[:100])
@@ -207,6 +208,44 @@ class Parity(unittest.TestCase):
         self.assertEqual(result, request())
         self.assertEqual(json.loads(settings.read_text()), result["routes"])
         self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.server.calls, [])
+
+    def test_instructions(self):
+        request = self.settings()
+        request("/instructions", headers={}, expected=403)
+        data = request("/instructions")
+        self.assertEqual(data["prompt"], (ROOT / "prompts/routed.md").read_text())
+        self.assertEqual(data["text"], "")
+        instructions = "New hardware, no repeats. 陶器" * 700
+        change = {"text": instructions, "previous": ""}
+        request("/instructions", "POST", {"X-Holmes": "settings"}, 403, change)
+        self.assertEqual(request("/instructions", "POST", data=change)["text"], instructions)
+        request("/instructions", "POST", expected=409, data=change)
+        self.assertEqual(request("/instructions")["text"], instructions)
+        self.assertEqual((self.home / "interests.md").stat().st_mode & 0o777, 0o600)
+        self.assertIn(instructions, self.client().call("digest_start"))
+        self.assertEqual(self.server.calls, [])
+
+    def test_delivery_preferences(self):
+        request = self.settings()
+        request("/delivery", headers={}, expected=403)
+        initial = request("/delivery")
+        self.assertFalse(any(initial["setup"].values()))
+        self.assertFalse(any(initial["choices"].values()))
+        choices = dict(email=True, address="me@example.com", slack=True, room="D42", user="U42",
+                       telegram=True, chat="42", sms=True, phone="+12025550101")
+        for key in ("address", "room", "user", "chat", "phone"):
+            request("/delivery", "POST", expected=400, data={**choices, key: "bad"})
+        self.assertFalse((self.home / "delivery.json").exists())
+        result = request("/delivery", "POST", data=choices)
+        self.assertEqual(result["choices"], choices)
+        self.assertEqual(request("/delivery"), result)
+        self.assertEqual((self.home / "delivery.json").stat().st_mode & 0o777, 0o600)
+        self.client().call("digest_save", text="Sample digest")
+        preview = subprocess.run(["bun", "--no-env-file", "channels/src/cli.ts", "preview"],
+            cwd=ROOT, env=env(self.home), capture_output=True, check=True, text=True)
+        self.assertEqual(set(json.loads(preview.stdout)), {"email", "telegram", "slack", "sms"})
+        self.assertEqual(json.loads(preview.stdout)["email"], ["Sample digest"])
         self.assertEqual(self.server.calls, [])
 
     def test_browser_handoff(self):

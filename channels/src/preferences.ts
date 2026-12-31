@@ -1,0 +1,44 @@
+import { constants } from "node:fs"
+import { open } from "node:fs/promises"
+import { join } from "node:path"
+import type { Channel } from "./digests.ts"
+
+type Env = Record<string, string | undefined>
+const targets = {
+  email: { address: "HOLMES_EMAIL_TO" },
+  telegram: { chat: "HOLMES_TELEGRAM_CHAT_ID" },
+  slack: { room: "HOLMES_SLACK_CHANNEL_ID", user: "HOLMES_SLACK_USER_ID" },
+  sms: { phone: "HOLMES_SMS_TO" },
+} as const
+
+// An explicit environment is a complete deployment. Never mix its private
+// destinations with the personal addresses in the settings UI.
+export async function deliveryEnv(home: string, env: Env): Promise<Env> {
+  if (env.HOLMES_CHANNELS !== undefined) return env
+  const file = await open(join(home, "delivery.json"),
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error) => {
+      if (error.code === "ENOENT") return undefined
+      throw error
+    })
+  if (!file) return env
+  try {
+    const info = await file.stat()
+    if (!info.isFile() || info.size > 65536) throw new Error("Invalid delivery settings")
+    const config = JSON.parse(await file.readFile("utf8"))
+    const names: Channel[] = []
+    const result = { ...env }
+    for (const name of Object.keys(targets) as Channel[]) {
+      if (typeof config[name] !== "boolean") throw new Error("Invalid delivery settings")
+      if (!config[name]) continue
+      names.push(name)
+      for (const [field, key] of Object.entries(targets[name])) {
+        if (typeof config[field] !== "string") throw new Error("Invalid destination")
+        result[key] = config[field]
+      }
+    }
+    result.HOLMES_CHANNELS = names.join(",")
+    return result
+  } finally {
+    await file.close()
+  }
+}

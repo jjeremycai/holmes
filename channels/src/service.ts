@@ -1,6 +1,6 @@
 import { Chat, type Adapter, type Message, type Thread } from "chat"
 import { createMemoryState } from "@chat-adapter/state-memory"
-import type { Route } from "./adapters.ts"
+import type { Route, Outbound } from "./adapters.ts"
 import { fingerprint, latest, pages, Store, type Digest } from "./digests.ts"
 
 const help =
@@ -15,12 +15,13 @@ export class Service {
 
   constructor(
     private home: string,
-    destinations: Route[],
+    private destinations: Outbound[],
     private dir?: string,
   ) {
     this.store = new Store(home)
-    this.routes = new Map(destinations.map((r) => [r.adapter.name, r]))
-    const adapters = Object.fromEntries(destinations.map((r) => [r.adapter.name, r.adapter]))
+    const chats = destinations.filter((r): r is Route => r.channel !== "email")
+    this.routes = new Map(chats.map((r) => [r.adapter.name, r]))
+    const adapters = Object.fromEntries(chats.map((r) => [r.adapter.name, r.adapter]))
     this.chat = new Chat({
       userName: "holmes",
       logger: "silent",
@@ -94,14 +95,15 @@ export class Service {
   // took the message. A second run must never blindly replay it.
   async deliver(digest: Digest) {
     return Promise.all(
-      [...this.routes.values()].map(async (route) => {
+      this.destinations.map(async (route) => {
         const { channel, target } = route
         if (this.store.state(target)?.paused) return { channel, status: "paused" }
         const id = fingerprint("digest", digest.id, target)
         if (!this.store.claim(id, channel, digest.id, "digest"))
           return { channel, status: "already attempted" }
         try {
-          await this.sendParts(route, digest)
+          if (route.channel === "email") await route.send(pages(digest, "email")[0]!, digest.id)
+          else await this.sendParts(route, digest)
           this.store.finish(id, "accepted")
           return { channel, status: "accepted" }
         } catch {

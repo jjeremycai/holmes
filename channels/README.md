@@ -1,8 +1,14 @@
 # Holmes channels
 
-Send the newest saved digest over Telegram, Slack or SMS. Reply to ask for the latest digest, pause delivery or leave a note. The adapters run in a separate Bun process. They read saved files and have no X tools.
+Send the newest saved digest by email, Telegram, Slack or SMS. In chat, reply to ask for the latest digest, pause delivery or leave a note. The adapters run in a separate Bun process. They read saved files and have no X tools.
 
 Holmes uses the MIT-licensed [Vercel Chat SDK](https://github.com/vercel/chat) with its [Telegram](https://chat-sdk.dev/adapters/official/telegram), [Slack](https://chat-sdk.dev/adapters/official/slack) and [Twilio](https://chat-sdk.dev/adapters/official/twilio) packages. Vercel hosting is optional. This service needs a persistent local filesystem.
+
+## Choose destinations
+
+Open **Delivery** in `./holmes settings` at the repository root. Enable the destinations you want and save. The standalone sender reads `delivery.json` from the same Holmes folder on every run. Keep the provider credentials in its private environment. A credentials indicator only checks for variables in the settings process. It cannot verify access. Restart the webhook listener after changing destinations.
+
+Alternatively, set `HOLMES_CHANNELS` in the sender environment. This overrides the entire file, including recipients. Set the corresponding destination variables from the table below. When using the UI, omit `HOLMES_CHANNELS` and supply only the credentials, sender settings and webhook URLs.
 
 ## Preview
 
@@ -11,7 +17,8 @@ From the repository root, run
 ```sh
 cd channels
 bun install --frozen-lockfile
-export HOLMES_CHANNELS=telegram,slack,sms
+# Skip this line if you chose destinations in the UI
+export HOLMES_CHANNELS=email,telegram,slack,sms
 bun src/cli.ts preview
 ```
 
@@ -25,13 +32,14 @@ Supply credentials through your runtime's private environment. Keep them out of 
 
 | Channel | Required settings | Setup |
 | --- | --- | --- |
+| Email | `RESEND_API_KEY`, `HOLMES_EMAIL_FROM`, `HOLMES_EMAIL_TO` | Use a verified sender and one recipient. Holmes sends a single plain-text email through [Resend](https://resend.com/docs/api-reference/emails/send-email). Email is outbound only. |
 | Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`, `HOLMES_TELEGRAM_CHAT_ID` | Start a private chat with the bot. Use the positive numeric ID of the recipient. Register the bot webhook at `/webhooks/telegram` with the same secret token. |
 | Slack | `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `HOLMES_SLACK_CHANNEL_ID`, `HOLMES_SLACK_USER_ID` | Use a DM or dedicated private channel. Give the bot permission to post and subscribe to message events for that conversation at `/webhooks/slack`. Only the specified user in that conversation can issue commands. Everyone in that channel can read the digest. |
 | SMS | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `HOLMES_SMS_TO`, `TWILIO_WEBHOOK_URL` | Use two phone numbers in E.164 format. Set the Twilio number's incoming message webhook to POST to the exact public HTTPS URL ending in `/webhooks/sms`. Twilio uses that URL to sign requests. |
 
 ## Receive replies
 
-Run `bun src/cli.ts serve`. It listens on 127.0.0.1 port 4816. To change the port set `HOLMES_CHANNEL_PORT`. Forward only the enabled webhook paths through an HTTPS reverse proxy. Preserve the original request body and signature headers. Keep the listener running so replies can reach it.
+For Telegram, Slack or SMS, run `bun src/cli.ts serve`. It listens on 127.0.0.1 port 4816. To change the port set `HOLMES_CHANNEL_PORT`. Forward only the enabled webhook paths through an HTTPS reverse proxy. Preserve the original request body and signature headers. Keep the listener running so replies can reach it.
 
 | Message | Result |
 | --- | --- |
