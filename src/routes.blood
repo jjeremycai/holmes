@@ -1,10 +1,17 @@
 namespace holmes
 
 @derive(std.Json)
-priv struct Routes { feed: str, bookmarks: str, posting: str }
+priv struct Routes {
+    feed: str
+    bookmarks: str
+    posting: str
+    // Files saved before these two existed keep working.
+    messages: str = "browser"
+    saves: str = "off"
+}
 
 priv fn defaults() -> Routes {
-    Routes { feed: "browser", bookmarks: "api", posting: "api" }
+    Routes { feed: "browser", bookmarks: "api", posting: "api", messages: "browser", saves: "off" }
 }
 
 priv fn valid_route(value: str) -> bool {
@@ -12,7 +19,8 @@ priv fn valid_route(value: str) -> bool {
 }
 
 priv fn valid_routes(r: Routes) -> bool {
-    valid_route(r.feed) && valid_route(r.bookmarks) && valid_route(r.posting)
+    valid_route(r.feed) && valid_route(r.bookmarks) && valid_route(r.posting) &&
+        valid_route(r.messages) && (r.saves == "on" || r.saves == "off")
 }
 
 priv fn configured(home: str) -> bool needs { std.sys.Fs } fails { Problem } {
@@ -32,6 +40,16 @@ priv fn routes(home: str, mode: Mode) -> Routes needs { std.sys.Fs } fails { Pro
     let r = std.json.decode<Routes>(raw) ?? fail err
     if !valid_routes(r) { fail err }
     r
+}
+
+// Which optional tools a server offers. A damaged file never adds a write.
+@derive(Copy, Eq)
+priv struct Options { custom: bool, saves: bool }
+
+priv fn options(home: str) -> Options needs { std.sys.Fs } {
+    let custom = configured(home) ?? true
+    let saves = if (try routes(home, .Read)) is .Ok(r) { custom && r.saves == "on" } else { false }
+    Options { custom, saves }
 }
 
 priv fn handoff(task: str) -> str {

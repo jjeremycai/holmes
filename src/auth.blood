@@ -14,6 +14,7 @@ priv struct Login {
     access_token: str
     refresh_token: str
     expires_at: i64
+    scope: str = ""
 }
 
 @derive(std.Json)
@@ -21,6 +22,7 @@ priv struct Tokens {
     access_token: str = ""
     refresh_token: str = ""
     expires_in: i64 = 7200
+    scope: str = ""
     error_description: str = ""
 }
 
@@ -115,6 +117,7 @@ priv fn store_account(home: str, move replacement: Option<Login>) -> Login
             saved.access_token = t.access_token.clone()
             saved.refresh_token = t.refresh_token.clone()
             saved.expires_at = now_ms() + t.expires_in * 1000
+            if !t.scope.is_empty() { saved.scope = t.scope.clone() }
             saved
         }
     }
@@ -128,7 +131,7 @@ priv fn account(home: str) -> Login needs { std.sys.Fs, std.sys.Clock, System } 
     store_account(home, .None)?
 }
 
-priv fn login(home: str, client: str, read_only: bool) -> str
+priv fn login(home: str, client: str, read_only: bool, dms: bool) -> str
     needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Random, std.sys.Stdio, System } fails { Problem } {
     let err = problem("Could not start a secure X sign-in.")
     let state = std.enc.base64_str(std.sys.Random.bytes(24) ?? fail err, .UrlNoPad)
@@ -136,7 +139,8 @@ priv fn login(home: str, client: str, read_only: bool) -> str
     let digest = [0u8; 32]
     if System.sha256(verifier, mut digest) != 1 { fail err }
     let challenge = std.enc.base64_str(digest, .UrlNoPad)
-    let scopes = if read_only { READ_SCOPES } else { SCOPES }
+    let scopes = if read_only { READ_SCOPES.clone() } else { SCOPES.clone() }
+    if dms { scopes.push(if read_only { " dm.read" } else { " dm.read dm.write" }) }
     let args = "response_type=code&client_id=${form(client)}&redirect_uri=${form(CALLBACK)}&scope=${form(scopes)}"
     let url = "https://x.com/i/oauth2/authorize?$args&state=$state&code_challenge=$challenge&code_challenge_method=S256"
     let code = authorize(url, state)?
@@ -148,7 +152,9 @@ priv fn login(home: str, client: str, read_only: bool) -> str
     if !numeric(profile.data.id) || profile.data.username.is_empty() { fail problem("Invalid X account.") }
     let _ = store_account(home, .Some(Login {
         client_id: client.clone(), username: profile.data.username.clone(), user_id: profile.data.id.clone(),
-        access_token: t.access_token.clone(), refresh_token: t.refresh_token.clone(), expires_at: expiry
+        access_token: t.access_token.clone(), refresh_token: t.refresh_token.clone(), expires_at: expiry,
+        // OAuth omits the scope when it granted exactly what was asked.
+        scope: if t.scope.is_empty() { move scopes } else { t.scope.clone() }
     }))?
     profile.data.username.clone()
 }

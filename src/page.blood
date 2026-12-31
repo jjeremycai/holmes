@@ -142,7 +142,7 @@ button:disabled{cursor:default;opacity:.6}
 <fieldset disabled aria-label="Connection preferences">
 <div class="task">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.4M3 12h.4M3 19h.4"/></svg>
-<div><b id="feed">Feed and mentions</b><p>Read your timeline and mentions.</p></div>
+<div><b id="feed">Feed and notifications</b><p>Read your timeline and notifications. API covers mentions only.</p></div>
 <div class="pair" role="radiogroup" aria-labelledby="feed">
 <label><input type="radio" name="feed" value="browser"><span>Browser</span></label>
 <label><input type="radio" name="feed" value="api"><span>API</span></label>
@@ -161,6 +161,20 @@ button:disabled{cursor:default;opacity:.6}
 <label><input type="radio" name="posting" value="browser"><span>Browser</span></label>
 <label><input type="radio" name="posting" value="api"><span>API</span></label>
 </div></div>
+<div class="task">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H3l2-4a8 8 0 1 1 16-4z"/></svg>
+<div><b id="messages">Direct messages</b><p id="messageHint">Read and send messages.</p></div>
+<div class="pair" role="radiogroup" aria-labelledby="messages">
+<label><input type="radio" name="messages" value="browser"><span>Browser</span></label>
+<label><input type="radio" name="messages" value="api"><span>API</span></label>
+</div></div>
+<div class="task">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v17l-7-5zM12 6v6m-3-3h6"/></svg>
+<div><b id="saves">Bookmark matches</b><p>Let digests bookmark up to 3 posts that match your interests. Needs the <code>read</code> server.</p></div>
+<div class="pair" role="radiogroup" aria-labelledby="saves">
+<label><input type="radio" name="saves" value="off"><span>Off</span></label>
+<label><input type="radio" name="saves" value="on"><span>On</span></label>
+</div></div>
 <button type="button" class="reset" id="reconnect" hidden>Reconnect X or change permissions</button>
 <div class="notice" id="login" hidden>
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-5m0-4v.2"/></svg>
@@ -168,6 +182,7 @@ button:disabled{cursor:default;opacity:.6}
 <div class="entry compact"><label for="clientId">Public OAuth client ID</label>
 <input id="clientId" autocomplete="off" placeholder="Client ID"></div>
 <div class="actions"><label><input type="checkbox" id="allowWrite"> Request posting and bookmark access</label>
+<label><input type="checkbox" id="allowDms"> Request direct message access</label>
 <button class="secondary" type="button" id="connectX">Connect X</button>
 <a id="approveX" target="_blank" rel="noopener noreferrer" style="color:white" hidden>Approve on X ↗</a>
 <button type="button" id="cancelX" hidden>Cancel</button></div>
@@ -258,10 +273,10 @@ button:disabled{cursor:default;opacity:.6}
 <pre id="commands"></pre>
 <p>For clients that accept JSON, merge these entries into your MCP configuration. Save and reconnect the client.</p>
 <pre id="config"></pre><button class="secondary" id="copyConfig">Copy MCP configuration</button>
-<p>Use <code>feed</code> for digests. It cannot post. Use <code>read</code> separately for bookmarks or <code>post</code> for approved posts. Keep posting tools out of scheduled routines.</p>
+<p>Use <code>feed</code> for digests. It cannot post. Use <code>read</code> separately for bookmarks or <code>post</code> for approved posts and messages. Use <code>dms</code> only with an agent you ask to read your messages. Keep <code>post</code> and <code>dms</code> out of scheduled routines. With Bookmark matches on, digests use <code>read</code> instead of <code>feed</code>.</p>
 </details>
 <details><summary>2. Schedule a digest</summary>
-<p>Save your X connections and instructions above. In Aside, open Settings → Routines. Choose a schedule, enable Holmes feed and paste this prompt. Browser tasks need a signed-in X session.</p>
+<p>Save your X connections and instructions above. In Aside, open Settings → Routines. Choose a schedule, enable the Holmes server from step 1 and paste this prompt. Browser tasks need a signed-in X session.</p>
 <pre id="routine"></pre><button class="secondary" id="copy">Copy routine prompt</button>
 <p>Test by asking the agent to list its tools and call <code>digest_read</code>. Turn on automatic delivery above if you want new digests sent.</p>
 </details>
@@ -276,7 +291,7 @@ button:disabled{cursor:default;opacity:.6}
 <script>
 const el = selector => document.querySelector(selector)
 const form = el('#connections form'), fields = form.querySelector('fieldset'), statusText = form.querySelector('output')
-const names = ['feed','bookmarks','posting']
+const names = ['feed','bookmarks','posting','messages','saves']
 const selected = () => names.map(key => form.elements.namedItem(key).value)
 let saved, reconnecting=false
 function showStatus(message, error = false) {
@@ -288,12 +303,15 @@ function render(message) {
   const usesApi = choices.includes('api')
   const dirty = !saved.configured || choices.some((choice,i) => choice !== saved.routes[names[i]])
   el('#postHint').textContent = choices[2] === 'browser' ? 'Review and send drafts in X.' : 'Publish approved posts and replies directly.'
+  el('#messageHint').textContent = choices[3] === 'browser' ? 'Read in X. Review and send each message yourself.' : 'Unencrypted messages only. X Chat needs Browser.'
   el('#browserNote').hidden = !choices.includes('browser')
-  el('#login').hidden = !usesApi || (saved.signedIn&&!reconnecting)
-  el('#reconnect').hidden = !usesApi || !saved.signedIn || reconnecting
+  const lacksMessages = choices[3] === 'api' && !saved.messageAccess
+  el('#login').hidden = !usesApi || (saved.signedIn && !reconnecting && !lacksMessages)
+  el('#reconnect').hidden = !usesApi || !saved.signedIn || reconnecting || lacksMessages
   el('#apiNote').hidden = !usesApi
   el('#apiNote').textContent = (saved.signedIn ? 'API sign-in saved locally. ' : '') +
-    'API calls may cost credits.' + (choices.slice(1).includes('api') ? ' Grant write access to post or save bookmarks.' : '')
+    'API calls may cost credits.' + (choices.slice(1,3).includes('api') ? ' Grant write access to post or save bookmarks.' : '') +
+    (choices[3] === 'api' ? ' Messages need direct message access.' : '')
   form.querySelector('.primary').disabled = !dirty
   showStatus(message || (dirty && saved.configured ? 'Unsaved changes' : ''))
 }
@@ -309,6 +327,7 @@ async function sync(write) {
     saved = await response.json()
     setChoices(saved.routes)
     render(write ? 'Saved on this device' : '')
+    if(runtime) renderMcp()
   } catch (e) {
     showStatus((write ? 'Save failed. ' : 'Load failed. ') + e.message, true)
   } finally {
@@ -317,7 +336,7 @@ async function sync(write) {
 }
 form.onchange = () => render()
 form.querySelector('.reset').onclick = () => {
-  setChoices({feed:'browser',bookmarks:'api',posting:'api'})
+  setChoices({feed:'browser',bookmarks:'api',posting:'api',messages:'browser',saves:'off'})
   render()
 }
 form.onsubmit = event => {event.preventDefault(); sync(true)}
@@ -526,7 +545,7 @@ el('#connectX').onclick=async()=>{
   const status=el('#loginResult')
   el('#connectX').disabled=true
   try{
-    const data=await control('login',{client:el('#clientId').value.trim(),write:el('#allowWrite').checked})
+    const data=await control('login',{client:el('#clientId').value.trim(),write:el('#allowWrite').checked,dms:el('#allowDms').checked})
     el('#approveX').href=data.link
     el('#approveX').hidden=el('#cancelX').hidden=false
     feedback(status,'Open the approval link within five minutes.')
@@ -535,7 +554,7 @@ el('#connectX').onclick=async()=>{
         const {state}=await control('loginStatus')
         if(state==='waiting')return
         finishLogin()
-        if(state==='connected'){saved.signedIn=true;reconnecting=false;render('X connected')}
+        if(state==='connected'){saved.signedIn=true;saved.messageAccess=el('#allowDms').checked;reconnecting=false;render('X connected')}
         else feedback(status,'Sign-in did not complete.',true)
       }catch{finishLogin();feedback(status,'Check your connection and refresh.',true)}
     },2000)
@@ -544,7 +563,8 @@ el('#connectX').onclick=async()=>{
 el('#cancelX').onclick=async()=>{await control('cancelLogin');finishLogin();feedback(el('#loginResult'),'Cancelled.')}
 function renderMcp() {
   const env={HOLMES_HOME:runtime.home}
-  const servers={'holmes-feed':{command:runtime.binary,args:['feed'],env}}
+  const mode=saved?.routes.saves==='on'?'read':'feed'
+  const servers={['holmes-'+mode]:{command:runtime.binary,args:[mode],env}}
   if(delivery?.choices.agent) servers['holmes-replies']={command:runtime.bun,args:['--no-env-file','--no-install',runtime.agent],env}
   el('#commands').textContent=Object.entries(servers).map(([name,s])=>[name,'Command   '+s.command,'Arguments   '+s.args.join(' '),'HOLMES_HOME   '+env.HOLMES_HOME].join('\n')).join('\n\n')
   el('#config').textContent=JSON.stringify({mcpServers:servers},null,2)

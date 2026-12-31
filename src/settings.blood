@@ -5,13 +5,17 @@ priv struct Preferences {
     routes: Routes
     configured: bool
     signedIn: bool
+    messageAccess: bool
 }
 
 priv fn preferences(home: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let login = try read_login(home)
+    let scopes = if login is .Ok(who) { who.scope.split(" ") } else { [] }
     std.json.encode(Preferences {
         routes: routes(home, .Read)?,
         configured: configured(home)?,
-        signedIn: (try read_login(home)).is_ok()
+        signedIn: login.is_ok(),
+        messageAccess: scopes.contains("dm.read") || scopes.contains("dm.write")
     })
 }
 
@@ -90,9 +94,17 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial:
     }
     if request_line[0] == "POST" && path.starts_with("/routes/") {
         let parts = path.split("/")
-        let err = "Choose browser or api for all three tasks."
-        if parts.len() != 5 { return respond(fd, "400 Bad Request", "text/plain", err) }
-        let r = Routes { feed: parts[2].clone(), bookmarks: parts[3].clone(), posting: parts[4].clone() }
+        let err = "Choose browser or api for each task, and on or off for interest bookmarks."
+        if parts.len() != 5 && parts.len() != 7 { return respond(fd, "400 Bad Request", "text/plain", err) }
+        // The three-part form leaves the newer choices alone.
+        let r = if parts.len() == 7 { defaults() } else { routes(home, .Read) ?? defaults() }
+        r.feed = parts[2].clone()
+        r.bookmarks = parts[3].clone()
+        r.posting = parts[4].clone()
+        if parts.len() == 7 {
+            r.messages = parts[5].clone()
+            r.saves = parts[6].clone()
+        }
         if !valid_routes(r) { return respond(fd, "400 Bad Request", "text/plain", err) }
         secure_folder(home)?
         write_private(std.path.join(home, "routes.json"), std.json.encode(r))?

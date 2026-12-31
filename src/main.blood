@@ -1,6 +1,6 @@
 namespace holmes
 
-priv const USAGE: str = "Usage:\n  holmes settings [PORT]   Choose browser or API on this device\n  holmes login CLIENT_ID [--read-only]   Connect your X account through your own X app\n  holmes read              MCP server: digests and bookmarks, no posting\n  holmes feed              MCP server: X timeline and mentions, no X writes\n  holmes post              MCP server: posting only"
+priv const USAGE: str = "Usage:\n  holmes settings [PORT]   Choose browser or API on this device\n  holmes login CLIENT_ID [--read-only] [--dms]   Connect your X account through your own X app\n  holmes read              MCP server: digests and bookmarks, no posting\n  holmes feed              MCP server: X timeline and mentions, no X writes\n  holmes dms               MCP server: reads direct messages only\n  holmes post              MCP server: posting and sending messages only"
 
 priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Random, System }
     fails { mcp.Error, std.sys.IoError, std.io.TooLong } {
@@ -15,8 +15,8 @@ priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
     }
     let command = std.sys.Env.arg(0) ?? ""
     let client = std.sys.Env.arg(1) ?? ""
-    if command == "read" || command == "post" || command == "feed" {
-        let mode: Mode = if command == "post" { .Post } else if command == "feed" { .Feed } else { .Read }
+    if command == "read" || command == "post" || command == "feed" || command == "dms" {
+        let mode: Mode = if command == "post" { .Post } else if command == "feed" { .Feed } else if command == "dms" { .Dms } else { .Read }
         serve(home, mode)?
     } else if command == "settings" && std.sys.Env.arg(2).is_none() {
         let port: u16 = if client.is_empty() { 4817 } else { std.json.decode<u16>(client) ?? {
@@ -28,12 +28,17 @@ priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
             return 1
         }
     } else if command == "login" && !client.is_empty() {
-        let option = std.sys.Env.arg(2) ?? ""
-        if (!option.is_empty() && option != "--read-only") || std.sys.Env.arg(3).is_some() {
+        let first = std.sys.Env.arg(2) ?? ""
+        let second = std.sys.Env.arg(3) ?? ""
+        let read_only = first == "--read-only" || second == "--read-only"
+        let dms = first == "--dms" || second == "--dms"
+        let known = (first.is_empty() || first == "--read-only" || first == "--dms") &&
+            (second.is_empty() || second == "--read-only" || second == "--dms")
+        if !known || (!second.is_empty() && first == second) || std.sys.Env.arg(4).is_some() {
             std.sys.Stdio.eprintln(USAGE)
             return 1
         }
-        match try login(home, client, option == "--read-only") {
+        match try login(home, client, read_only, dms) {
             .Ok(name) => std.sys.Stdio.write_out("Connected @$name.\n")?
             .Err(err) => {
                 std.sys.Stdio.eprintln(err.message)

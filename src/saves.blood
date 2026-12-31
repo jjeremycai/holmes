@@ -1,0 +1,53 @@
+namespace holmes
+
+// Interest bookmarks are off until the user turns them on. The limit is kept on
+// disk, so a new session or a second agent cannot start a fresh allowance.
+priv const SAVE_LIMIT: u64 = 3
+priv const SAVE_WINDOW: i64 = 21600000
+
+@derive(std.Json)
+priv struct MatchArgs { post: str, interest: str }
+@derive(std.Json)
+priv struct Saved { id: str, at: i64 }
+
+// The agent has to name the interest in the user's own words.
+priv fn matches_interest(interests: str, phrase: str) -> bool {
+    let wanted = std.text.ascii_lower_str(clean(phrase))
+    wanted.len() >= 3 && std.text.ascii_lower_str(interests).contains(wanted)
+}
+
+priv fn save_match(home: str, args: MatchArgs, browser: bool) -> str
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    let id = post_id(args.post)?
+    let interests = optional_file(std.path.join(home, "interests.md"), "")?
+    if !matches_interest(interests, args.interest) {
+        fail problem("Quote a phrase of at least 3 characters from the user's saved interests.")
+    }
+    // Sign in before taking the lock. Reserve the slot before asking X.
+    let who: Option<Login> = if browser { .None } else { .Some(account(home)?) }
+    ensure_home(home)?
+    let busy = problem("Another agent is saving a bookmark. Skip this one.")
+    let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ?? fail busy
+    defer { std.sys.Fs.close(move dir) ?? () }
+    std.sys.Fs.lock(dir, .ExclusiveNonBlocking) ?? fail busy
+    let file = std.path.join(home, "interest-bookmarks.json")
+    let past = std.json.decode<Vec<Saved>>(optional_file(file, "[]")?) ?? fail problem("Invalid interest-bookmarks.json.")
+    let now = now_ms()
+    let recent: Vec<Saved> = []
+    for item in past {
+        if item.id == id { return "Already handled: https://x.com/i/web/status/$id" }
+        if item.at > now - SAVE_WINDOW { recent.push(Saved { id: item.id.clone(), at: item.at }) }
+    }
+    if recent.len() >= SAVE_LIMIT { fail problem("The limit of $SAVE_LIMIT interest bookmarks in 6 hours is used up. Do not save more.") }
+    recent.push(Saved { id: id.clone(), at: now })
+    write_private(file, std.json.encode(recent))?
+    if who is .Some(login) { return bookmark(login.access_token, login.user_id, id)? }
+    handoff("Not saved yet. Bookmark https://x.com/i/web/status/$id and verify the saved state. Change nothing else.")
+}
+
+test "an interest must come from the saved text" {
+    assert matches_interest("Glazes, kilns and craft.", " KILNS ")
+    assert !matches_interest("Glazes, kilns and craft.", "crypto")
+    assert !matches_interest("Glazes", "gl")
+    assert !matches_interest("", "")
+}

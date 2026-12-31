@@ -1,0 +1,99 @@
+namespace holmes
+
+priv const NO_DMS: str = "This X sign-in does not cover direct messages. Give your X app direct message permission, then run: holmes login CLIENT_ID --dms"
+priv const DM_UNCERTAIN: str = "X did not confirm the message, so it may or may not have been sent. Check the conversation before trying again."
+priv const DM_LIMIT: str = "X's direct message API covers unencrypted messages from the last 30 days. Encrypted X Chat conversations are missing here. Read those in X. Attachments are left out."
+
+@derive(std.Json)
+priv struct MessageArgs { to: str, text: str }
+
+@derive(std.Json)
+priv struct DmEvent {
+    id: str
+    text: str = ""
+    sender_id: str = ""
+    created_at: str = ""
+    dm_conversation_id: str = ""
+}
+@derive(std.Json)
+priv struct DmPage { data: Vec<DmEvent> = [], includes: Includes = Includes {}, errors: Vec<ApiError> = [] }
+@derive(std.Json)
+priv struct Message { from: str, text: str, created_at: str, conversation_id: str }
+@derive(std.Json)
+priv struct Inbox { messages: Vec<Message>, note: str }
+@derive(std.Json)
+priv struct SentId { dm_event_id: str }
+@derive(std.Json)
+priv struct SentResult { data: SentId }
+
+priv fn handle_name(raw: str) -> str fails { Problem } {
+    let s = clean(raw)
+    let name = if s.starts_with("@") { s[1..].clone() } else { s }
+    let invalid = problem("Give the recipient's X username.")
+    if name.is_empty() || name.len() > 20 { fail invalid }
+    for c in name.chars() {
+        if !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122) && !(c >= 48 && c <= 57) && c != 95 { fail invalid }
+    }
+    name
+}
+
+// Logins saved before scopes were recorded have none, so they never pass.
+priv fn dm_account(home: str, scope: str) -> Login
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    let who = account(home)?
+    for granted in who.scope.split(" ") {
+        if granted == scope { return who }
+    }
+    fail problem(NO_DMS)
+}
+
+priv fn inbox_json(body: str, me: str) -> str fails { Problem } {
+    let page = std.json.decode<DmPage>(body) ?? fail problem("X returned unreadable messages.")
+    if !page.errors.is_empty() && page.data.is_empty() { fail problem("X did not return messages. Check API access.") }
+    let messages: Vec<Message> = []
+    for event in page.data {
+        let from = if event.sender_id == me { "you" } else { "unknown" }
+        for person in page.includes.users {
+            if from != "you" && person.id == event.sender_id { from = person.username.clone() }
+        }
+        messages.push(Message { from: move from, text: event.text.clone(),
+            created_at: event.created_at.clone(), conversation_id: event.dm_conversation_id.clone() })
+    }
+    std.json.encode(Inbox { messages: move messages, note: DM_LIMIT.clone() })
+}
+
+priv fn read_messages(home: str, count: u64) -> str
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    let who = dm_account(home, "dm.read")?
+    let path = "/dm_events?max_results=$count&event_types=MessageCreate&dm_event.fields=id,text,created_at,dm_conversation_id,event_type&expansions=sender_id"
+    inbox_json(checked(request(path, who.access_token, ""), false)?, who.user_id)?
+}
+
+// One attempt. The recipient lookup is a read, so only the last request can
+// leave a message in doubt.
+priv fn send_message(home: str, to: str, text: str) -> str
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    let who = dm_account(home, "dm.write")?
+    let found = checked(request("/users/by/username/$to", who.access_token, ""), false)?
+    let person = std.json.decode<Profile>(found) ?? fail problem("X did not find @$to. Nothing was sent.")
+    if !numeric(person.data.id) ||
+        std.text.ascii_lower_str(person.data.username) != std.text.ascii_lower_str(to) {
+        fail problem("X did not find @$to. Nothing was sent.")
+    }
+    let response = request("/dm_conversations/with/${person.data.id}/messages", who.access_token, std.json.encode(Note { text: text.clone() }))
+    if response.status == 0 || response.status >= 500 { fail problem(DM_UNCERTAIN) }
+    let result = match try checked(response, false) {
+        .Ok(value) => value
+        .Err(reason) => fail problem("${reason.message} Not sent. The API cannot send to encrypted X Chat conversations. Choose Browser for direct messages to send those yourself.")
+    }
+    let answer = std.json.decode<SentResult>(result) ?? fail problem(DM_UNCERTAIN)
+    if !numeric(answer.data.dm_event_id) { fail problem(DM_UNCERTAIN) }
+    "Sent to @${person.data.username}."
+}
+
+test "recipients are usernames only" {
+    assert handle_name(" @Some_one1 ")? == "Some_one1"
+    for bad in ["", "@", "a b", "a/b", "https://x.com/a", "a?b", "123456789012345678901"] {
+        assert (try handle_name(bad)).is_err()
+    }
+}

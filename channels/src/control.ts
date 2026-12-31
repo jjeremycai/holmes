@@ -22,11 +22,11 @@ export class Control {
   private login?: ReturnType<typeof Bun.spawn>
   private loginState = ""
 
-  private async authorize(client: string, write: boolean) {
+  private async authorize(client: string, write: boolean, dms: boolean) {
     if (this.login) throw new Notice("A sign-in is already open. Finish or cancel it first.")
     if (typeof client !== "string" || !/^[A-Za-z0-9._~-]{1,256}$/.test(client))
       throw new Notice("Enter your X app’s public client ID.")
-    const child = Bun.spawn([join(root, "holmes"), "login", client, ...write ? [] : ["--read-only"]], {
+    const child = Bun.spawn([join(root, "holmes"), "login", client, ...write ? [] : ["--read-only"], ...dms ? ["--dms"] : []], {
       stdin: "ignore", stdout: "pipe", stderr: "ignore", env: { ...this.env, HOLMES_HOME: this.home },
     })
     this.login = child
@@ -140,7 +140,7 @@ export class Control {
       const snapshot = JSON.stringify(settings) || ""
       if (this.snapshot && this.snapshot !== snapshot) await this.stop()
       const action = input.action
-      if (action === "login") return this.authorize(input.client, input.write === true).catch(error => ({
+      if (action === "login") return this.authorize(input.client, input.write === true, input.dms === true).catch(error => ({
         error: error instanceof Notice ? error.message : "Could not open sign-in.",
       }))
       if (action === "cancelLogin") this.closeLogin()

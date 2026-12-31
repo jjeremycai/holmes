@@ -42,6 +42,8 @@ class FakeX(http.server.BaseHTTPRequestHandler):
             status, data = self.server.token
         elif self.path == "/2/users/me":
             status, data = 200, {"data": {"id": "42", "username": "someone"}}
+        elif self.path.startswith("/2/users/by/username/"):
+            status, data = self.server.person
         else:
             status, data = self.server.answer
         if not status:
@@ -149,6 +151,7 @@ class Parity(unittest.TestCase):
         self.file = self.home / "x-login.json"
         self.server.calls = []
         self.server.answer = 200, PAGE
+        self.server.person = 200, {"data": {"id": "7", "username": "Potter"}}
         self.server.token = 200, {"access_token": "new", "refresh_token": "next"}
 
     def client(self, mode="read", command=None, revision="2025-11-25"):
@@ -156,10 +159,14 @@ class Parity(unittest.TestCase):
         self.addCleanup(c.close)
         return c
 
-    def signed_in(self, expires=None):
+    def signed_in(self, expires=None, **extra):
         self.file.write_text(json.dumps(dict(userId="42", username="someone", accessToken="old",
             refreshToken="before", clientId="client", expiresAt=expires if expires is not None
-            else int(time.time()*1000)+3600000)))
+            else int(time.time()*1000)+3600000, **extra)))
+
+    def routes(self, **changes):
+        (self.home / "routes.json").write_text(json.dumps(
+            {**dict(feed="api", bookmarks="api", posting="api", messages="api", saves="off"), **changes}))
 
     def settings(self):
         proc = subprocess.Popen([*self.fake, "settings", "0"], env=env(self.home),
@@ -191,8 +198,8 @@ class Parity(unittest.TestCase):
         self.assertIn(b"X connections", page)
         logo = base64.b64encode((ROOT / "assets/holmes.webp").read_bytes())
         self.assertTrue(b"data:image/webp;base64," + logo in page, "Run python3 assets/embed.py")
-        self.assertEqual(request(), {"configured": False, "signedIn": False,
-            "routes": {"feed": "browser", "bookmarks": "api", "posting": "api"}})
+        self.assertEqual(request(), {"configured": False, "signedIn": False, "messageAccess": False,
+            "routes": {"feed": "browser", "bookmarks": "api", "posting": "api", "messages": "browser", "saves": "off"}})
         change = "/routes/api/browser/api"
         for headers in [{}, {"Origin": self.local["Origin"]}, {"X-Holmes": "settings"},
                         dict(self.local, Origin="https://example.org"), dict(self.local, Host="example.org")]:
@@ -203,11 +210,19 @@ class Parity(unittest.TestCase):
         self.assertFalse(settings.exists())
         self.signed_in()
         result = request(change, "POST")
-        self.assertEqual(result, {"configured": True, "signedIn": True,
-            "routes": {"feed": "api", "bookmarks": "browser", "posting": "api"}})
+        self.assertEqual(result, {"configured": True, "signedIn": True, "messageAccess": False,
+            "routes": {"feed": "api", "bookmarks": "browser", "posting": "api", "messages": "browser", "saves": "off"}})
         self.assertEqual(result, request())
         self.assertEqual(json.loads(settings.read_text()), result["routes"])
         self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
+        for bad in ("/routes/api/api/api/auto/off", "/routes/api/api/api/api/yes", "/routes/api/api/api/api"):
+            request(bad, "POST", expected=400)
+        newer = request("/routes/api/browser/api/api/on", "POST")["routes"]
+        self.assertEqual((newer["messages"], newer["saves"]), ("api", "on"))
+        # The older three-part request keeps the newer choices.
+        self.assertEqual(request(change, "POST")["routes"], newer)
+        self.signed_in(scope="tweet.read dm.read")
+        self.assertTrue(request()["messageAccess"])
         self.assertEqual(self.server.calls, [])
 
     def test_instructions(self):
@@ -440,10 +455,18 @@ class Parity(unittest.TestCase):
     def test_read_only_login(self):
         self.check_login(True)
 
-    def check_login(self, read_only):
+    def test_message_login(self):
+        self.check_login(False, True)
+
+    def test_read_only_message_login(self):
+        self.check_login(True, True)
+
+    def check_login(self, read_only, dms=False):
         command = [*self.fake, "login", "client+id"]
         if read_only:
             command.append("--read-only")
+        if dms:
+            command.append("--dms")
         with subprocess.Popen(command, env=env(self.home),
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
             try:
@@ -454,6 +477,10 @@ class Parity(unittest.TestCase):
                 scopes = {"tweet.read", "users.read", "offline.access", "bookmark.read"}
                 if not read_only:
                     scopes.update(["tweet.write", "bookmark.write"])
+                if dms:
+                    scopes.add("dm.read")
+                    if not read_only:
+                        scopes.add("dm.write")
                 self.assertEqual(set(params["scope"][0].split()), scopes)
                 self.assertEqual(params["client_id"], ["client+id"])
                 self.assertEqual(params["code_challenge_method"], ["S256"])
@@ -474,13 +501,15 @@ class Parity(unittest.TestCase):
         challenge = hashlib.sha256(posted["code_verifier"][0].encode()).digest()
         self.assertEqual(base64.urlsafe_b64encode(challenge).decode().rstrip("="), params["code_challenge"][0])
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(json.loads(self.file.read_text())["userId"], "42")
+        saved = json.loads(self.file.read_text())
+        self.assertEqual(saved["userId"], "42")
+        self.assertEqual(set(saved["scope"].split()), scopes)
 
     def test_feed(self):
         self.signed_in()
         c = self.client("feed")
         self.assertEqual({t["name"] for t in c.tools}, {"digest_read", "digest_save", "digest_start",
-                         "bookmarks_read", "timeline_read", "mentions_read"})
+                         "bookmarks_read", "timeline_read", "mentions_read", "notifications_read"})
         self.server.answer = 200, {"data": [dict(TWEET, note_post={"text": "Full post"},
             attachments={"media_keys": ["a"]})], "includes": dict(PAGE["includes"],
             media=[{"media_key": "a", "url": "https://example.org/a", "alt_text": "Kiln"}])}
@@ -497,6 +526,168 @@ class Parity(unittest.TestCase):
         c.call("mentions_read", sinceId="bad", error=True)
         c.call("timeline_read", count=101, error=True)
         self.assertEqual(len(self.server.calls), 2)
+
+    def test_message_separation(self):
+        self.signed_in(scope="dm.read dm.write bookmark.write")
+        (self.home / "interests.md").write_text("Kilns")
+        self.assertEqual([t["name"] for t in self.client("post").tools], ["x_post"])
+        self.client("post").call("x_dm", to="potter", text="Hi", error=True)
+        self.routes(saves="on")
+        clients = {m: self.client(m) for m in ("read", "feed", "dms", "post")}
+        tools = {m: {t["name"] for t in c.tools} for m, c in clients.items()}
+        self.assertEqual(tools["dms"], {"dms_read"})
+        self.assertEqual(tools["post"], {"x_post", "x_dm"})
+        self.assertFalse(tools["feed"] & {"bookmark_match", "x_bookmark", "x_dm", "x_post", "dms_read"})
+        self.assertFalse(tools["read"] & {"x_dm", "x_post", "dms_read"})
+        self.assertIn("bookmark_match", tools["read"])
+        # Refused when called by name too, not only left out of the list.
+        for mode, c in clients.items():
+            if mode != "post":
+                c.call("x_dm", to="potter", text="Hi", error=True)
+            if mode != "dms":
+                c.call("dms_read", error=True)
+            if mode != "read":
+                c.call("bookmark_match", post="5", interest="kilns", error=True)
+        clients["dms"].call("digest_save", text="no", error=True)
+        self.assertEqual(self.server.calls, [])
+
+    def test_message_scopes(self):
+        self.routes()
+        for scope in (None, "", "tweet.write xdm.write dm.writes"):
+            self.signed_in(**({} if scope is None else {"scope": scope}))
+            for text in (self.client("dms").call("dms_read", error=True),
+                         self.client("post").call("x_dm", to="potter", text="Hi", error=True)):
+                self.assertIn("holmes login CLIENT_ID --dms", text)
+        self.signed_in(scope="dm.read")
+        self.client("post").call("x_dm", to="potter", text="Hi", error=True)
+        self.assertEqual(self.server.calls, [])
+
+    def test_scope_survives_refresh(self):
+        self.signed_in(0, scope="dm.read")
+        self.routes()
+        self.server.answer = 200, {"meta": {"result_count": 0}}
+        c = self.client("dms")
+        c.call("dms_read")
+        self.assertEqual(json.loads(self.file.read_text())["scope"], "dm.read")
+        self.signed_in(0, scope="dm.read")
+        self.server.token = 200, {"access_token": "new", "refresh_token": "next", "scope": "tweet.read"}
+        c.call("dms_read", error=True)
+
+    def test_read_messages(self):
+        self.signed_in(scope="tweet.read dm.read")
+        self.routes()
+        c = self.client("dms")
+        self.server.answer = 200, {"data": [
+            {"id": "1", "text": "Hello ☀", "sender_id": "7", "dm_conversation_id": "7-42", "created_at": "2027-01-01T00:00:00Z"},
+            {"id": "2", "text": "Hi", "sender_id": "42"}, {"id": "3", "sender_id": "9"}], "includes": PAGE["includes"]}
+        inbox = json.loads(c.call("dms_read", count=3))
+        self.assertEqual([m["from"] for m in inbox["messages"]], ["potter", "you", "unknown"])
+        self.assertEqual(inbox["messages"][0]["text"], "Hello ☀")
+        self.assertIn("Encrypted", inbox["note"])
+        method, path, *_ = self.server.calls[0]
+        self.assertEqual((method, path.split("?")[0]), ("GET", "/2/dm_events"))
+        self.assertIn("max_results=3&event_types=MessageCreate&", path)
+        for n in (0, 101, 1.5):
+            c.call("dms_read", count=n, error=True)
+        self.server.answer = 200, {"errors": [{"title": "Forbidden"}]}
+        c.call("dms_read", error=True)
+        self.assertEqual(len(self.server.calls), 2)
+
+    def test_send_message(self):
+        self.signed_in(scope="dm.read dm.write")
+        self.routes()
+        c = self.client("post")
+        self.server.answer = 201, {"data": {"dm_conversation_id": "7-42", "dm_event_id": "88"}}
+        self.assertEqual(c.call("x_dm", to="@potter", text=' A "小" note\n'), "Sent to @Potter.")
+        self.assertEqual([call[:2] for call in self.server.calls],
+            [("GET", "/2/users/by/username/potter"), ("POST", "/2/dm_conversations/with/7/messages")])
+        self.assertEqual(json.loads(self.server.calls[1][3]), {"text": 'A "小" note'})
+        for bad in (dict(to="potter/../x", text="Hi"), dict(to="", text="Hi"), dict(to="potter", text=" "),
+                    dict(to="potter", text="x"*10001), dict(to="potter")):
+            c.call("x_dm", error=True, **bad)
+        self.assertEqual(len(self.server.calls), 2)
+        for person in ({"data": {"id": "8", "username": "somebody"}}, {"errors": [{"title": "Not Found"}]}):
+            self.server.person = 200, person
+            self.assertIn("Nothing was sent", c.call("x_dm", to="potter", text="Hi", error=True))
+        self.assertEqual([call[0] for call in self.server.calls], ["GET", "POST", "GET", "GET"])
+
+    def test_unconfirmed_message(self):
+        self.signed_in(scope="dm.write")
+        self.routes()
+        c = self.client("post")
+        for status, answer in [(403, {"detail": "Use X Chat."}), (503, {}), (201, {}), (201, {"data": {"dm_event_id": "?"}}), (0, {})]:
+            self.server.calls.clear()
+            self.server.answer = status, answer
+            msg = c.call("x_dm", to="potter", text="Hi", error=True)
+            self.assertIn("Not sent" if status == 403 else "may or may not have been sent", msg)
+            self.assertEqual(sum(call[0] == "POST" for call in self.server.calls), 1)
+
+    def test_older_settings(self):
+        self.signed_in(scope="dm.read dm.write")
+        (self.home / "routes.json").write_text('{"feed":"api","bookmarks":"api","posting":"api"}')
+        self.assertIn("Not sent", self.client("post").call("x_dm", to="potter", text="Hi"))
+        self.assertIn("x.com/messages", self.client("dms").call("dms_read"))
+        read = self.client()
+        self.assertNotIn("bookmark_match", {t["name"] for t in read.tools})
+        read.call("bookmark_match", post="5", interest="kilns", error=True)
+        self.assertEqual(self.server.calls, [])
+        self.assertNotIn("Interest bookmarks", read.call("digest_start"))
+        self.server.calls.clear()
+        self.routes(messages="auto")
+        self.client("dms").call("dms_read", error=True)
+        self.client("post").call("x_dm", to="potter", text="Hi", error=True)
+        self.assertEqual(self.server.calls, [])
+
+    def test_notifications(self):
+        self.signed_in()
+        c = self.client("feed")
+        result = json.loads(c.call("notifications_read", count=5, sinceId="12"))
+        self.assertEqual(result["mentions"][0]["author"], "potter")
+        self.assertIn("missing", result["missing"])
+        self.assertNotIn("like_count", json.dumps(result))
+        self.assertIn("/2/users/42/mentions?max_results=5&since_id=12&", self.server.calls[0][1])
+        self.routes(feed="browser")
+        handoff = c.call("notifications_read", count=30)
+        self.assertIn("https://x.com/notifications,", handoff)
+        self.assertIn("Never report like counts", handoff)
+        c.call("notifications_read", count=4, error=True)
+        self.assertEqual(len(self.server.calls), 1)
+
+    def test_interest_bookmarks(self):
+        self.signed_in()
+        self.routes(saves="on")
+        c = self.client()
+        c.call("bookmark_match", post="1", interest="kilns", error=True)
+        (self.home / "interests.md").write_text("Glazes, Kilns and craft")
+        self.assertIn("Interest bookmarks are on", c.call("digest_start"))
+        self.assertNotIn("Interest bookmarks", self.client("feed").call("digest_start"))
+        c.call("bookmark_match", post="1", interest="crypto", error=True)
+        c.call("bookmark_match", post="1", interest="a", error=True)
+        self.server.calls.clear()
+        self.server.answer = 200, {"data": {"bookmarked": True}}
+        self.assertIn("Bookmarked", c.call("bookmark_match", post="1", interest="kilns"))
+        self.assertIn("Already", c.call("bookmark_match", post="1", interest="kilns"))
+        # A refusal still uses a place, and a new session gets no new allowance.
+        self.server.answer = 429, {"title": "Rate limit"}
+        self.client().call("bookmark_match", post="2", interest="glazes", error=True)
+        self.server.answer = 200, {"data": {"bookmarked": True}}
+        clients = [self.client() for _ in range(3)]
+        def attempt(pair):
+            response = pair[1].send("tools/call", {"name": "bookmark_match",
+                "arguments": {"post": str(pair[0]), "interest": "craft"}})
+            return not response["result"].get("isError")
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            self.assertEqual(sum(pool.map(attempt, enumerate(clients, 3))), 1)
+        self.assertIn("limit of 3", self.client().call("bookmark_match", post="9", interest="craft", error=True))
+        self.assertEqual(len(self.server.calls), 3)
+        ledger = self.home / "interest-bookmarks.json"
+        self.assertEqual(ledger.stat().st_mode & 0o777, 0o600)
+        ledger.write_text(json.dumps([{"id": str(i), "at": int(time.time()*1000)-21601000} for i in range(3)]))
+        self.routes(saves="on", bookmarks="browser")
+        self.assertIn("Not saved yet", c.call("bookmark_match", post="10", interest="craft"))
+        self.assertEqual(len(self.server.calls), 3)
+        self.routes()
+        c.call("bookmark_match", post="11", interest="craft", error=True)
 
 
 if __name__ == "__main__":
