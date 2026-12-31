@@ -1,0 +1,265 @@
+import { afterEach, beforeEach, expect, test } from "bun:test"
+import { mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises"
+import { createHmac } from "node:crypto"
+import { join } from "node:path"
+import { tmpdir } from "node:os"
+import { signTwilioRequest } from "@chat-adapter/twilio/webhook"
+import { channels, route } from "../src/adapters.ts"
+import { latest, pages, Store, type Channel } from "../src/digests.ts"
+import { Service } from "../src/service.ts"
+
+const config = {
+  HOLMES_CHANNELS: "telegram,slack,sms",
+  TELEGRAM_BOT_TOKEN: "999:fixture",
+  TELEGRAM_WEBHOOK_SECRET_TOKEN: "fixture",
+  HOLMES_TELEGRAM_CHAT_ID: "42",
+  SLACK_BOT_TOKEN: "fixture",
+  SLACK_SIGNING_SECRET: "fixture",
+  HOLMES_SLACK_USER_ID: "U42",
+  HOLMES_SLACK_CHANNEL_ID: "D42",
+  TWILIO_ACCOUNT_SID: "AC" + "1".repeat(32),
+  TWILIO_AUTH_TOKEN: "fixture",
+  TWILIO_PHONE_NUMBER: "+12025550100",
+  TWILIO_WEBHOOK_URL: "https://example.org/webhooks/sms",
+  HOLMES_SMS_TO: "+12025550101",
+}
+const sample = { id: "2026-12-31-080000", body: "News from the kiln ☀️" }
+let home: string, mock: ReturnType<typeof Bun.serve>, service: Service, url: string
+let sent: { path: string; fields: Record<string, string> }[]
+let n = 10
+const make = () =>
+  new Service(
+    home,
+    channels(config).map((c) => route(c, config, url)),
+  )
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "holmes-channels-"))
+  await mkdir(join(home, "digests"))
+  await writeFile(join(home, "digests", sample.id + ".md"), sample.body + "\n")
+  sent = []
+  mock = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname
+      const data = await req.text()
+      const fields = data.startsWith("{")
+        ? JSON.parse(data)
+        : Object.fromEntries(new URLSearchParams(data))
+      if (path.endsWith("/sendChatAction")) return Response.json({ ok: true, result: true })
+      if (path.endsWith("/getMe"))
+        return Response.json({ ok: true, result: { id: 999, username: "holmes", is_bot: true } })
+      if (path.endsWith("/auth.test"))
+        return Response.json({ ok: true, user_id: "U999", bot_id: "B999", user: "holmes" })
+      if (path.endsWith("/users.info"))
+        return Response.json({ ok: true, user: { id: "U42", name: "person", is_bot: false } })
+      sent.push({ path, fields })
+      if (path.endsWith("/sendMessage"))
+        return Response.json({
+          ok: true,
+          result: {
+            message_id: ++n,
+            date: 1700000000,
+            chat: { id: 42, type: "private" },
+            text: fields.text,
+          },
+        })
+      if (path.endsWith("/chat.postMessage"))
+        return Response.json({ ok: true, ts: `1700000${++n}.000001`, channel: "D42" })
+      if (path.endsWith("/Messages.json"))
+        return Response.json({
+          sid: "SM" + String(++n).padStart(32, "0"),
+          status: "queued",
+          to: fields.To,
+          from: fields.From,
+          body: fields.Body,
+        })
+      return new Response("Unexpected", { status: 404 })
+    },
+  })
+  url = `http://127.0.0.1:${mock.port}`
+  service = make()
+})
+afterEach(async () => {
+  await service.close()
+  await mock.stop(true)
+  await rm(home, { recursive: true, force: true })
+})
+
+async function inbound(c: Channel, text: string, id = ++n, authorized = true, signed = true) {
+  const headers: Record<string, string> = { "content-type": "application/json" }
+  let body: string
+  if (c === "telegram") {
+    headers["x-telegram-bot-api-secret-token"] = signed ? "fixture" : "bad"
+    body = JSON.stringify({
+      update_id: id,
+      message: {
+        message_id: id,
+        chat: { id: 42, type: "private" },
+        date: Math.floor(Date.now() / 1000),
+        from: { id: authorized ? 42 : 43, is_bot: false, first_name: "Test" },
+        text,
+        entities: text.startsWith("/")
+          ? [{ type: "bot_command", offset: 0, length: text.length }]
+          : [],
+      },
+    })
+  } else if (c === "slack") {
+    const time = String(Math.floor(Date.now() / 1000))
+    body = JSON.stringify({
+      type: "event_callback",
+      team_id: "T1",
+      event_id: "Ev" + id,
+      event: {
+        type: "message",
+        channel_type: "im",
+        channel: "D42",
+        user: authorized ? "U42" : "U43",
+        ts: `${time}.${String(id).padStart(6, "0")}`,
+        text,
+      },
+    })
+    headers["x-slack-request-timestamp"] = time
+    headers["x-slack-signature"] = signed
+      ? "v0=" + createHmac("sha256", "fixture").update(`v0:${time}:${body}`).digest("hex")
+      : "bad"
+  } else {
+    const params = new URLSearchParams({
+      MessageSid: "SM" + String(id).padStart(32, "0"),
+      AccountSid: config.TWILIO_ACCOUNT_SID,
+      From: authorized ? config.HOLMES_SMS_TO : "+12025550199",
+      To: config.TWILIO_PHONE_NUMBER,
+      Body: text,
+      NumMedia: "0",
+    })
+    headers["x-twilio-signature"] = signed
+      ? await signTwilioRequest({ authToken: "fixture", url: config.TWILIO_WEBHOOK_URL, params })
+      : "bad"
+    headers["content-type"] = "application/x-www-form-urlencoded"
+    body = params.toString()
+  }
+  const response = await service.webhook(
+    new Request("http://localhost/webhooks/" + c, { method: "POST", headers, body }),
+  )
+  await service.drain()
+  return response.status
+}
+
+test("native and Aside inputs, trailing full post data, Slack escaping, emoji and SMS limits", async () => {
+  expect(await latest(home)).toEqual(sample)
+  await writeFile(
+    join(home, "digests", "2026-12-31 08.00.28 Holmes morning.txt"),
+    'Hello\n```json\n["private"]\n```\n',
+  )
+  expect(await latest(home)).toEqual({ id: "2026-12-31-080028", body: "Hello" })
+  const post = { ...sample, body: "<!here> <@U42> " + "🍊".repeat(5000) }
+  for (const c of channels(config)) {
+    const out = pages(post, c)
+    expect(out.length).toBeGreaterThan(1)
+    expect(out.every((p) => p.length < (c === "sms" ? 640 : 4096) && p.isWellFormed())).toBe(true)
+    if (c === "slack") expect(out[0]).not.toContain("<@U42>")
+  }
+})
+
+test("proactive delivery uses each adapter, deduplicates across restarts", async () => {
+  const answers = await service.deliver(sample)
+  expect(answers.map((r) => r.status)).toEqual(["accepted", "accepted", "accepted"])
+  expect(sent.find((c) => c.path.endsWith("/Messages.json"))?.fields.To).toBe(config.HOLMES_SMS_TO)
+  expect(sent.find((c) => c.path.endsWith("/chat.postMessage"))?.fields.channel).toBe("D42")
+  expect(String(sent.find((c) => c.path.endsWith("/sendMessage"))?.fields.chat_id)).toBe("42")
+  await service.close()
+  service = make()
+  await service.deliver(sample)
+  expect(sent).toHaveLength(3)
+  expect((await stat(join(home, "channels/state.sqlite"))).mode & 0o777).toBe(0o600)
+})
+
+for (const c of channels(config)) {
+  test(c + " validates the webhook, checks sender and replies to LATEST once", async () => {
+    await service.start()
+    expect(await inbound(c, "latest", ++n, true, false)).toBe(401)
+    await inbound(c, "latest", ++n, false)
+    expect(sent).toHaveLength(0)
+    const id = ++n
+    expect(await inbound(c, "latest", id)).toBe(200)
+    await inbound(c, "latest", id)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.fields.text ?? sent[0]!.fields.Body).toContain(sample.body)
+    await inbound(c, "More ceramics please")
+    const store = new Store(home)
+    expect(store.recent(true)).toMatchObject([
+      { channel: c, note: "More ceramics please", digest: sample.id },
+    ])
+    store.close()
+    expect(sent).toHaveLength(1)
+  })
+}
+
+test("SMS is paged on demand and pause persists", async () => {
+  await service.start()
+  const news = { ...sample, body: "first ".repeat(100) + "last" }
+  await writeFile(join(home, "digests", sample.id + ".md"), news.body + "\n")
+  await inbound("sms", "latest")
+  expect(sent[0]?.fields.Body).toContain("MORE")
+  await inbound("sms", "more")
+  expect(sent[1]?.fields.Body).toContain("last")
+  await inbound("sms", "pause")
+  await service.close()
+  service = make()
+  expect((await service.deliver(news)).find((x) => x.channel === "sms")?.status).toBe("paused")
+  await service.start()
+  await inbound("sms", "resume")
+  expect((await service.deliver(news)).find((x) => x.channel === "sms")?.status).toBe("accepted")
+})
+
+test("Telegram bot commands and restart replay protection", async () => {
+  await service.start()
+  const id = ++n
+  await inbound("telegram", "/latest", id)
+  expect(sent[0]?.fields.text).toContain(sample.body)
+  await service.close()
+  service = make()
+  await service.start()
+  await inbound("telegram", "/latest", id)
+  expect(sent).toHaveLength(1)
+})
+
+test("long digests go out in full except SMS, which waits for MORE", async () => {
+  const body = "Read [this](https://example.org) <!here>.\n" + "orange ".repeat(650) + "END"
+  const results = await service.deliver({ ...sample, body })
+  expect(results.every((r) => r.status === "accepted")).toBe(true)
+  expect(sent.filter((x) => x.fields.Body)).toHaveLength(1)
+  for (const path of ["/sendMessage", "/chat.postMessage"]) {
+    const messages = sent.filter((c) => c.path.endsWith(path)).map((c) => c.fields.text)
+    expect(messages).toHaveLength(2)
+    expect(messages[1]).toEndWith("END")
+    if (path.includes("chat.postMessage")) expect(messages[0]).not.toContain("<!here>")
+  }
+})
+
+test("ambiguous delivery is not retried and one failure does not block others", async () => {
+  await service.close()
+  const slack = route("slack", config, url)
+  let attempts = 0
+  slack.send = async () => {
+    attempts++
+    throw new Error("ambiguous")
+  }
+  service = new Service(home, [slack, route("sms", config, url)])
+  expect((await service.deliver(sample)).map((r) => r.status)).toEqual(["uncertain", "accepted"])
+  await service.deliver(sample)
+  expect(attempts).toBe(1)
+  expect(sent).toHaveLength(1)
+})
+
+test("CLI preview needs no credentials and a delivery requires explicit confirmation", async () => {
+  const cmd = [process.execPath, "--no-env-file", join(import.meta.dir, "../src/cli.ts")]
+  const env = { HOME: home, HOLMES_HOME: home, HOLMES_CHANNELS: "sms" }
+  const preview = Bun.spawnSync([...cmd, "preview"], { env })
+  expect(preview.exitCode).toBe(0)
+  expect(JSON.parse(preview.stdout.toString()).sms[0]).toContain(sample.body)
+  const send = Bun.spawnSync([...cmd, "send"], { env })
+  expect(send.exitCode).toBe(1)
+  expect(send.stderr.toString()).toContain("--confirm")
+})

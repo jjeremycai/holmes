@@ -79,6 +79,10 @@ For **API reads**, give your agent only `feed` and schedule [the API prompt](pro
 
 For **browser reads**, give your signed-in agent only `read` and schedule [the original prompt](prompts/digest.md). In [Aside](https://aside.com) add the command under **Settings > Capabilities > MCPs > Add connector > Command**, then create a routine under **Settings > Routines**. Keep the computer awake with Aside open.
 
+### 5. Deliver the digest
+
+The optional [channel service](channels/README.md) delivers saved digests to Telegram, Slack and SMS through Twilio. It accepts commands and saves replies in a local inbox. It runs separately with Bun and Vercel’s Chat SDK. Preview a digest before connecting any accounts.
+
 ## Safety
 
 - **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. The browser mode can add bookmarks. The API mode can spend credits. Keep both separate from the posting server.
@@ -104,7 +108,7 @@ To compare with the original implementation, install Bun 1.5, Python 3.10+ and t
 ```sh
 bun install --frozen-lockfile
 bun run check
-bun test
+bun test ./tests
 python3 tests/parity.py
 ```
 
