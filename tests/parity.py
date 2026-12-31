@@ -106,6 +106,8 @@ class Client:
             if not select.select([self.p.stdout], [], [], 6)[0]:
                 raise TimeoutError(method)
             response = json.loads(self.p.stdout.readline())
+            if response.get("method") == "notifications/tools/list_changed":
+                response = json.loads(self.p.stdout.readline())
             assert response["id"] == self.seq
             return response
 
@@ -158,6 +160,104 @@ class Parity(unittest.TestCase):
         self.file.write_text(json.dumps(dict(userId="42", username="someone", accessToken="old",
             refreshToken="before", clientId="client", expiresAt=expires if expires is not None
             else int(time.time()*1000)+3600000)))
+
+    def settings(self):
+        proc = subprocess.Popen([*self.fake, "settings", "0"], env=env(self.home),
+                                stdout=subprocess.PIPE, text=True)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.wait, timeout=3)
+        self.addCleanup(proc.terminate)
+        url = urlsplit(proc.stdout.readline().strip())
+        self.assertEqual(url.hostname, "127.0.0.1")
+        self.local = {"Origin": "http://" + url.netloc, "X-Holmes": "settings"}
+
+        def request(path="/routes", method="GET", headers=None, expected=200):
+            conn = http.client.HTTPConnection(url.hostname, url.port, timeout=5)
+            try:
+                conn.request(method, path, headers=self.local if headers is None else headers)
+                response = conn.getresponse()
+                body = response.read()
+                self.assertEqual(response.status, expected, body[:100])
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                return json.loads(body) if expected == 200 and path != "/" else body
+            finally:
+                conn.close()
+        return request
+
+    def test_local_settings(self):
+        request = self.settings()
+        self.assertIn(b"X connections", request("/"))
+        self.assertEqual(request(), {"configured": False, "signedIn": False,
+            "routes": {"feed": "browser", "bookmarks": "api", "posting": "api"}})
+        change = "/routes/api/browser/api"
+        for headers in [{}, {"Origin": self.local["Origin"]}, {"X-Holmes": "settings"},
+                        dict(self.local, Origin="https://example.org"), dict(self.local, Host="example.org")]:
+            request(change, "POST", headers, 403)
+        request("/routes/api/browser/auto", "POST", expected=400)
+        request(change, expected=404)
+        settings = self.home / "routes.json"
+        self.assertFalse(settings.exists())
+        self.signed_in()
+        result = request(change, "POST")
+        self.assertEqual(result, {"configured": True, "signedIn": True,
+            "routes": {"feed": "api", "bookmarks": "browser", "posting": "api"}})
+        self.assertEqual(result, request())
+        self.assertEqual(json.loads(settings.read_text()), result["routes"])
+        self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.server.calls, [])
+
+    def test_browser_handoff(self):
+        self.signed_in(expires=0)
+        request = self.settings()
+        request("/routes/browser/browser/browser", "POST")
+        read, feed, post = self.client(), self.client("feed"), self.client("post")
+        for c in (read, feed):
+            self.assertIn("x.com/i/bookmarks", c.call("digest_start"))
+            self.assertIn("up to 7", c.call("bookmarks_read", count=7))
+            self.assertIn("Following", c.call("timeline_read"))
+            self.assertIn("notifications/mentions", c.call("mentions_read", sinceId="42"))
+            c.call("timeline_read", count=101, error=True)
+            c.call("x_post", text="no", error=True)
+        feed.call("x_bookmark", post="42", error=True)
+        self.assertIn("Not saved yet", read.call("x_bookmark", post="42"))
+        read.call("x_bookmark", post="bad", error=True)
+        draft = post.call("x_post", text="A + B & 小", replyTo="https://x.com/example/status/42")
+        self.assertIn("Not published", draft)
+        intent = urlsplit(next(line for line in draft.splitlines() if line.startswith("https://")))
+        self.assertEqual(parse_qs(intent.query), {"text": ["A + B & 小"], "in_reply_to": ["42"]})
+        self.assertIn("reply box", post.call("x_post", text="x"*281, replyTo="42"))
+        post.call("x_post", text="hi", replyTo="bad", error=True)
+        self.assertEqual(self.server.calls, [])
+
+    def test_switch_during_session(self):
+        request = self.settings()
+        self.signed_in()
+        read, feed, post = self.client(), self.client("feed"), self.client("post")
+        request("/routes/api/browser/browser", "POST")
+        tools = read.send("tools/list", {})["result"]["tools"]
+        self.assertIn("timeline_read", {t["name"] for t in tools})
+        self.assertIn("Browser handoff", read.call("digest_start"))
+        self.assertIn("Not published", post.call("x_post", text="Test"))
+        self.assertEqual(self.server.calls, [])
+        self.assertIn("potter", read.call("timeline_read"))
+        self.assertIn("potter", feed.call("mentions_read"))
+        request("/routes/browser/api/api", "POST")
+        self.assertIn("Browser handoff", feed.call("timeline_read"))
+        self.assertIn("potter", read.call("digest_start"))
+        self.server.answer = 200, {"data": TWEET}
+        self.assertIn("Posted:", post.call("x_post", text="Test"))
+        self.assertEqual([call[1].split("?")[0] for call in self.server.calls],
+                         ["/2/users/42/timelines/reverse_chronological", "/2/users/42/mentions",
+                          "/2/users/42/bookmarks", "/2/tweets"])
+
+    def test_invalid_routes(self):
+        self.signed_in()
+        for body in ["", "{}", '{"feed":"auto","bookmarks":"api","posting":"api"}']:
+            (self.home / "routes.json").write_text(body)
+            self.client("feed").call("timeline_read", error=True)
+            self.client().call("digest_start", error=True)
+            self.client("post").call("x_post", text="Test", error=True)
+        self.assertEqual(self.server.calls, [])
 
     def test_catalogs(self):
         for mode in ("read", "post"):

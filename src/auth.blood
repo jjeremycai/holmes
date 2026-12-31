@@ -118,7 +118,7 @@ priv fn store_account(home: str, move replacement: Option<Login>) -> Login
             saved
         }
     }
-    write_login(std.path.join(home, "x-login.json"), std.json.encode(current))?
+    write_private(std.path.join(home, "x-login.json"), std.json.encode(current))?
     current
 }
 

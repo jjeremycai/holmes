@@ -3,7 +3,7 @@
 Use X through your agents. You get a digest instead of a feed, and you post without seeing how it did.
 
 - **Digest.** An agent reads your home timeline and mentions through the X API or your browser, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
-- **Post.** You tell an agent what to post. It posts your words and gives you the link, with no numbers.
+- **Post.** You tell an agent what to post. The API publishes your approved words and returns the link. In a browser, you review the draft and send it yourself.
 - **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks.
 
 The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs all three modes. The agent still chooses the posts and writes the digest.
@@ -11,7 +11,7 @@ The standalone server is written in [Blood](https://blood-lang.org/). One native
 It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can use it. By default everything stays in one folder on your computer.
 
 > [!WARNING]
-> **Automating the X website can get your account suspended.** [X's automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid scripting its website, and an agent reading your feed in a browser may count. Use `feed` to read through the official API without automating a browser. X still applies its developer rules and rate limits.
+> **Automating the X website can get your account suspended.** [X's automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid scripting its website, and an agent reading your feed in a browser may count. Choose API for every task to avoid browser automation. X still applies its developer rules and rate limits.
 
 ## What it costs
 
@@ -38,9 +38,25 @@ Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25).
 blood build -o holmes
 ```
 
+### Choose how Holmes uses X
+
+Run `./holmes settings` and open [X connections](http://127.0.0.1:4817/) on the same computer. If the port is taken, run `./holmes settings 0` and open the address it prints. Press Control-C when done.
+
+| Task | Browser | API |
+| --- | --- | --- |
+| Feed and mentions | Your agent opens Following and Mentions. | Holmes requests the timeline and mentions directly. |
+| Bookmarks | Your agent reads or saves bookmarks. This also skips the API call when starting a digest. | Holmes fetches up to 20 bookmarks at the start of a digest. It can also read or save them on request. |
+| Posting | Your agent opens a draft for you to review and submit. | Holmes publishes the exact post or reply you approved. |
+
+Choose **Save changes** to apply the three settings to the native servers sharing this Holmes folder. They check `~/.holmes/routes.json` on each X tool call. Use the same `HOLMES_HOME` for settings and your agents if you changed it. The settings page checks for a saved login locally. It makes no requests to X.
+
+For scheduled digests, use `feed` with [the connection-aware prompt](prompts/routed.md). Your agent needs a browser signed in to X for any browser tasks. Holmes returns instructions and links for those tasks. It never switches to the other connection if one fails. Existing routines with hardcoded browser instructions and hosted web adapters run independently.
+
+Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API. **Use defaults** selects Browser for the feed and API for bookmarks and posting. You still need to save.
+
 ### 1. Connect X
 
-Skip sign-in for browser digests without bookmarks. To use the API feed, sign in once on your computer. The approval link opens X and returns to a listener on your own machine.
+Skip API sign-in if all tasks use Browser. To use the API, sign in once on your computer. The approval link opens X and returns to a listener on your own machine.
 
 1. In the [X developer console](https://console.x.com), choose **Native App**. Use read access for the API feed. Enable **Read and write** if you want to post or bookmark.
 2. Add this callback URL exactly: `http://127.0.0.1:4815/callback`
@@ -68,12 +84,14 @@ Add one command to your agent as a standard input/output MCP server. Use the abs
 | Command | What it can do |
 | --- | --- |
 | `/path/to/holmes/holmes feed` | Read the home timeline, mentions and bookmarks. Start, save and read digests. No X writes. |
-| `/path/to/holmes/holmes read` | Start, save and read digests. Read and add bookmarks. Your agent supplies the browser. |
+| `/path/to/holmes/holmes read` | Start, save and read digests. Read and add bookmarks. After you save settings, read the timeline and mentions too. |
 | `/path/to/holmes/holmes post` | Post to X, including replies. Give this only to an agent you talk to directly and have it ask before each post. |
 
 Existing Bun setups can keep running `bun /path/to/holmes/src/cli.ts read` or `post` after building the binary. The launcher forwards to the native server. Your existing interests, sign-in and digests stay in the same folder.
 
 ### 4. Schedule the digest
+
+If you saved preferences, use [the prompt for your selections](prompts/routed.md) with `feed`. The two original prompts below assume you have never saved settings.
 
 For **API reads**, give your agent only `feed` and schedule [the API prompt](prompts/feed.md). Each call to [`timeline_read`](https://docs.x.com/x-api/users/get-timeline) or [`mentions_read`](https://docs.x.com/x-api/users/get-mentions) reads one page. Both accept `count` (5 to 100, default 10), `sinceId` (a quoted post ID) and `media` (default false). Media adds links, preview URLs and alt text when available. A page can miss parts of a thread. No browser, cookies or page rendering are involved.
 
@@ -85,7 +103,7 @@ The optional [channel service](channels/README.md) delivers saved digests to Tel
 
 ## Safety
 
-- **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. The browser mode can add bookmarks. The API mode can spend credits. Keep both separate from the posting server.
+- **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. The `read` server can add bookmarks. The `feed` server has no X write tools. Both can spend API credits. Keep both separate from the posting server.
 - **This isn't a sandbox.** An agent that can run commands on your computer can start the posting server itself, or read your sign-in from `~/.holmes`. Don't give your reading agent a terminal.
 - **Your sign-in** is stored in `~/.holmes/x-login.json`, readable only by your user account. To disconnect, delete that file and remove the app in X under **Settings > Security and account access > Apps and sessions**.
 - **Failed posts aren't retried.** If X doesn't confirm a post, Holmes says so and tells the agent to check before trying again.

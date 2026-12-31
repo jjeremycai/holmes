@@ -22,8 +22,8 @@ priv fn optional_file(path: str, fallback: str) -> str needs { std.sys.Fs } fail
     std.sys.Fs.read_text(path) ?? fail err
 }
 
-priv fn write_login(path: str, body: str) needs { std.sys.Fs } fails { Problem } {
-    let err = problem("Could not save the X sign-in privately.")
+priv fn write_private(path: str, body: str) needs { std.sys.Fs } fails { Problem } {
+    let err = problem("Could not save the private Holmes file.")
     let f = std.sys.AtomicFile.create(path, 0o600) ?? fail err
     if (try f.write_all(body)) is .Err {
         f.abort()

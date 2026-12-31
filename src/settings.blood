@@ -1,0 +1,92 @@
+namespace holmes
+
+@derive(std.Json)
+priv struct Preferences {
+    routes: Routes
+    configured: bool
+    signedIn: bool
+}
+
+priv fn preferences(home: str) -> str needs { std.sys.Fs } fails { Problem } {
+    std.json.encode(Preferences {
+        routes: routes(home, .Read)?,
+        configured: configured(home)?,
+        signedIn: (try read_login(home)).is_ok()
+    })
+}
+
+priv fn respond(fd: std.os.Fd, status: str, mime: str, body: str) needs { std.sys.Net } {
+    let policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    std.sys.Net.send(fd, "HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: $mime; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: $policy\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Length: ${body.len()}\r\n\r\n$body") ?? ()
+}
+
+// Only a page served from this listener may change settings. All inputs
+// are fixed choices. No cross-origin access, credentials or arbitrary files.
+priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str)
+    needs { std.sys.Net, std.sys.Fs, System } fails { Problem } {
+    let lines = head.split("\r\n")
+    let request_line = lines[0].split(" ")
+    if request_line.len() != 3 { return respond(fd, "400 Bad Request", "text/plain", "Invalid request.") }
+    let has_host = false
+    let has_origin = false
+    let local = false
+    for i in 1..lines.len() {
+        let line = lines[i]
+        let index = line.find(":") ?? continue
+        let key = std.text.ascii_lower_str(line[..index].clone())
+        let value = clean(line[index + 1..].clone())
+        if key == "host" {
+            if has_host || value != host { return respond(fd, "403 Forbidden", "text/plain", "Invalid host.") }
+            has_host = true
+        }
+        if key == "origin" {
+            if has_origin || value != "http://$host" { return respond(fd, "403 Forbidden", "text/plain", "Invalid origin.") }
+            has_origin = true
+        }
+        if key == "x-holmes" && value == "settings" { local = true }
+    }
+    if !has_host || (request_line[0] == "POST" && (!local || !has_origin)) {
+        return respond(fd, "403 Forbidden", "text/plain", "Use the local settings page.")
+    }
+    let path = request_line[1]
+    if request_line[0] == "GET" && path == "/" {
+        return respond(fd, "200 OK", "text/html", PAGE)
+    }
+    if request_line[0] == "POST" && path.starts_with("/routes/") {
+        let parts = path.split("/")
+        let err = "Choose browser or api for all three tasks."
+        if parts.len() != 5 { return respond(fd, "400 Bad Request", "text/plain", err) }
+        let r = Routes { feed: parts[2].clone(), bookmarks: parts[3].clone(), posting: parts[4].clone() }
+        if !valid_routes(r) { return respond(fd, "400 Bad Request", "text/plain", err) }
+        secure_folder(home)?
+        write_private(std.path.join(home, "routes.json"), std.json.encode(r))?
+    } else if request_line[0] != "GET" || path != "/routes" {
+        return respond(fd, "404 Not Found", "text/plain", "Not found.")
+    }
+    respond(fd, "200 OK", "application/json", preferences(home)?)
+}
+
+priv fn settings(home: str, port: u16)
+    needs { std.sys.Clock, std.sys.Net, std.sys.Stdio, std.sys.Fs, System } fails { Problem } {
+    let err = problem("Cannot start settings on 127.0.0.1:$port. Try another port.")
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), .{}) ?? fail err
+    defer { std.sys.Net.close(move listener) ?? () }
+    let bound = std.sys.Net.local_port(listener) ?? fail err
+    let host = "127.0.0.1:$bound"
+    std.sys.Stdio.write_out("http://$host/\n") ?? fail err
+    loop {
+        let client = std.sys.Net.accept(listener) ?? fail problem("Cannot accept a settings request.")
+        defer { std.sys.Net.close(move client) ?? () }
+        let deadline = std.sys.Clock.now() + 3000000000
+        let buf = std.bytes.Bytes.new()
+        while buf.len() < 16384 && readable(client, deadline) {
+            if (std.sys.Net.recv_upto(client, mut buf, 16384 - buf.len()) ?? 0) == 0 { break }
+            let raw = buf.to_str() ?? break
+            let end = raw.find("\r\n\r\n") ?? continue
+            if (try handle_settings(client, home, host, raw[..end])) is .Err(reason) {
+                respond(client, "500 Internal Server Error", "text/plain", reason.message)
+            }
+            break
+        }
+    }
+}
