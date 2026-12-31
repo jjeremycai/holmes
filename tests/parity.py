@@ -638,6 +638,55 @@ class Parity(unittest.TestCase):
         self.client("post").call("x_dm", to="potter", text="Hi", error=True)
         self.assertEqual(self.server.calls, [])
 
+    def run_holmes(self, *args, home=None, code=0):
+        out = subprocess.run([*self.fake, *args], env=dict(env(self.home), HOLMES_HOME=str(home or self.home)),
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(out.returncode, code, out.stderr)
+        return out.stderr if code else out.stdout
+
+    def test_agent_setup(self):
+        home = self.home / "it's \"mine\""
+        guide = self.run_holmes("setup", home=home)
+        self.assertIn("not chosen yet", guide)
+        self.assertFalse(home.exists())
+        config = self.run_holmes("mcp", home=home)
+        self.assertIn(config, guide)
+        entry = json.loads(config)["mcpServers"]["holmes-feed"]
+        self.assertEqual(entry, {"command": str(Path(self.fake[0]).resolve()), "args": ["feed"],
+                                 "env": {"HOLMES_HOME": str(home)}})
+        # The printed shell commands survive quotes and spaces in the folder.
+        line = next(x for x in guide.splitlines() if x.strip().startswith("env ") and " set " in x)
+        subprocess.run(["sh", "-c", line], env=env(self.home), check=True, capture_output=True)
+        self.assertEqual(json.loads((home / "routes.json").read_text())["posting"], "browser")
+        # The printed entry starts a working server.
+        client = Client([entry["command"]], entry["env"]["HOLMES_HOME"], entry["args"][0], "2025-11-25")
+        self.addCleanup(client.close)
+        client.call("digest_read")
+        self.assertEqual(self.run_holmes("routine"), (ROOT / "prompts/routed.md").read_text())
+        self.assertIn("absolute", self.run_holmes("mcp", home="relative", code=1))
+        self.run_holmes("mcp", "all", code=1)
+        self.assertEqual(self.server.calls, [])
+
+    def test_agent_choices(self):
+        saved = self.home / "routes.json"
+        for bad in [(), ("feed",), ("feed=auto",), ("saves=api",), ("other=api",), ("feed=api", "posting=x")]:
+            self.run_holmes("set", *bad, code=1)
+        self.assertFalse(saved.exists())
+        self.run_holmes("set", "feed=api", "messages=api")
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        self.run_holmes("set", "saves=on")
+        self.assertEqual(json.loads(saved.read_text()),
+                         {"feed": "api", "bookmarks": "api", "posting": "api", "messages": "api", "saves": "on"})
+        self.assertIn("holmes-read", self.run_holmes("mcp"))
+        self.assertIn("holmes-dms", self.run_holmes("mcp", "dms"))
+        saved.write_text("{broken")
+        self.run_holmes("set", "feed=browser", code=1)
+        self.assertEqual(saved.read_text(), "{broken")
+        # No server offers setup as a tool.
+        saved.unlink()
+        for mode in ("feed", "read", "dms", "post"):
+            self.assertFalse({"setup", "set", "mcp"} & {t["name"] for t in self.client(mode).tools})
+
     def test_notifications(self):
         self.signed_in()
         c = self.client("feed")

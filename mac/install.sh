@@ -19,3 +19,4 @@ PY
 codesign --sign - "$build"
 codesign --verify --strict "$build"
 mv -n "$build" "$app"
+echo "Installed. To connect your agent, ask it to run: '$root/holmes' setup"

@@ -1,0 +1,90 @@
+namespace holmes
+
+// Everything a local agent needs to add Holmes to itself, printed from the
+// installed executable so the paths are always right. These are commands, not
+// MCP tools: an agent reading X must not be able to widen its own access.
+priv fn executable() -> str needs { System } fails { Problem } {
+    let err = problem("Cannot find the Holmes executable.")
+    let buf = Vec.filled<u8>(4096, 0)
+    let size = System.executable(mut buf.items.slice_mut(0, 4096))
+    if size <= 0 { fail err }
+    let path = std.text.from_utf8_slice(buf[..size.to_u64()]) ?? fail err
+    path.clone()
+}
+
+priv fn quoted(text: str) -> str {
+    "'${text.replace("'", "'\\''")}'"
+}
+
+// An agent starts the server from its own folder, so a relative home would move.
+priv fn check_home(home: str) fails { Problem } {
+    if !home.starts_with("/") { fail problem("Set HOLMES_HOME to an absolute path.") }
+}
+
+priv fn mcp_config(home: str, mode: str) -> str needs { System } fails { Problem } {
+    check_home(home)?
+    let binary = std.json.encode(executable()?)
+    let folder = std.json.encode(home)
+    "{\n  \"mcpServers\": {\n    \"holmes-$mode\": {\n      \"command\": $binary,\n      \"args\": [\"$mode\"],\n      \"env\": { \"HOLMES_HOME\": $folder }\n    }\n  }\n}\n"
+}
+
+// Bookmark matches needs the one reading server that can save.
+priv fn digest_mode(home: str) -> str needs { std.sys.Fs } {
+    if options(home).saves { "read" } else { "feed" }
+}
+
+priv fn describe(r: Routes) -> str {
+    "feed=${r.feed} bookmarks=${r.bookmarks} posting=${r.posting} messages=${r.messages} saves=${r.saves}"
+}
+
+priv fn choose(home: str, changes: [str]) -> str needs { std.sys.Fs, System } fails { Problem } {
+    let err = problem("Use feed, bookmarks, posting or messages with =browser or =api, and saves with =on or =off.")
+    if changes.len() == 0 { fail err }
+    let r = routes(home, .Read)?
+    for change in changes {
+        let parts = change.split("=")
+        if parts.len() != 2 { fail err }
+        let value = parts[1].clone()
+        if parts[0] == "feed" { r.feed = value }
+        else if parts[0] == "bookmarks" { r.bookmarks = value }
+        else if parts[0] == "posting" { r.posting = value }
+        else if parts[0] == "messages" { r.messages = value }
+        else if parts[0] == "saves" { r.saves = value }
+        else { fail err }
+    }
+    if !valid_routes(r) { fail err }
+    secure_folder(home)?
+    write_private(std.path.join(home, "routes.json"), std.json.encode(r))?
+    describe(r)
+}
+
+priv fn setup_guide(home: str) -> str needs { std.sys.Fs, System } fails { Problem } {
+    let mode = digest_mode(home)
+    let config = mcp_config(home, mode)?
+    let binary = quoted(executable()?)
+    let folder = quoted("HOLMES_HOME=$home")
+    let run = "env $folder $binary"
+    let choices = if configured(home)? { describe(routes(home, .Read)?) } else { "not chosen yet" }
+    let login = try read_login(home)
+    let account = if login is .Ok(who) { "signed in as @${who.username}" } else { "not signed in" }
+    let interests = std.path.join(home, "interests.md")
+    let written = if clean(optional_file(interests, "")?).is_empty() { "not written yet" } else { "written" }
+    let out = "# Set up Holmes\n\nFor the user's local agent. Nothing here contacts X or changes a file until you run it.\n\n"
+    out.push("Connections: $choices\nX: $account\nInterests: $written\n\n")
+    out.push("## 1. Add the digest server to yourself\n\nMerge this into your MCP configuration and keep the servers already there:\n\n```json\n$config```\n\n")
+    out.push("Claude Code:\n\n    claude mcp add --scope user holmes-$mode -e $folder -- $binary $mode\n\n")
+    out.push("Codex:\n\n    codex mcp add holmes-$mode --env $folder -- $binary $mode\n\n")
+    out.push("Reconnect, then call `digest_read` to check it works.\n\n")
+    out.push("## 2. Ask the user how to reach X\n\nBrowser uses their signed-in browser, and X may restrict automation. API costs money. Save their answers, for example:\n\n    $run set feed=browser bookmarks=browser posting=browser\n\n")
+    out.push("`messages` takes browser or api. `saves=on` lets digests bookmark up to $SAVE_LIMIT matches. It needs the `read` server, so run setup again after changing it and replace the entry from step 1. Changes apply on the next call. Reconnect to refresh the tool list.\n\n")
+    out.push("## 3. Sign in, only if a task uses API\n\nThe user creates a Native App at https://console.x.com with the callback http://127.0.0.1:4815/callback and gives you its public Client ID. They approve the sign-in themselves:\n\n    $run login CLIENT_ID --read-only\n\nLeave out --read-only if they want to post or bookmark. Add --dms for messages.\n\n")
+    out.push("## 4. Save their interests\n\nAsk what they care about and write it to ${quoted(interests)}.\n\n")
+    out.push("## 5. Schedule the digest\n\nHolmes has no scheduler. Ask the user when they want it, then schedule this prompt in your own scheduler. Get it with:\n\n    $run routine\n\n")
+    out.push("## Other servers\n\nAdd these only if the user asks. Never give them to the scheduled digest. `post` publishes and sends messages, so get approval of the exact words each time. `dms` reads messages.\n\n    $run mcp post\n    $run mcp dms\n\n")
+    out.push("Email, SMS, iMessage, Slack and Telegram delivery is set up by the user in `$run settings`.\n")
+    out
+}
+
+test "shell quoting" {
+    assert quoted("/a b/it's") == "'/a b/it'\\''s'"
+}

@@ -91,7 +91,21 @@ and design. I always want to see posts from @someone. No politics.
 
 ### 3. Add it to your agents
 
-Open **Connect an agent**. Copy the generated MCP configuration or add the displayed command and arguments in your client. The configuration includes the feed server and, when enabled, the replies server. Keep the post server separate.
+**Let your agent do it.** Once Holmes is built, tell a local agent that can run commands:
+
+> Set up Holmes for me. Run `/path/to/holmes/holmes setup` and follow the steps it prints.
+
+`setup` prints the MCP configuration with this install's paths, commands for Claude Code and Codex, and the steps for choosing connections, signing in, saving interests and scheduling. It changes nothing by itself. The agent then uses:
+
+| Command | What it does |
+| --- | --- |
+| `holmes mcp [MODE]` | Prints the MCP configuration. Defaults to `feed`, or `read` when Bookmark matches is on. |
+| `holmes set feed=browser posting=api` | Saves connection choices. Also takes `bookmarks`, `messages` and `saves`. |
+| `holmes routine` | Prints the digest prompt to schedule. |
+
+These are commands, not MCP tools, so an agent reading X through Holmes can't use them to change its own access. You still create the X app and approve the sign-in. Use a different agent for setup than the one that reads your feed on a schedule.
+
+**Or do it yourself.** Open **Connect an agent**. Copy the generated MCP configuration or add the displayed command and arguments in your client. The configuration includes the feed server and, when enabled, the replies server. Keep the post server separate.
 
 | Command | What it can do |
 | --- | --- |

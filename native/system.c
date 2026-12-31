@@ -100,8 +100,8 @@ extern char **environ;
 static int channel_fd = -1;
 static pid_t channel_pid;
 
-static int start_channel_worker(void) {
-    char exe[PATH_MAX], resolved[PATH_MAX], script[PATH_MAX];
+static int executable_path(char *resolved) {
+    char exe[PATH_MAX];
 #ifdef __APPLE__
     uint32_t size = sizeof exe;
     if (_NSGetExecutablePath(exe, &size)) return 0;
@@ -110,7 +110,21 @@ static int start_channel_worker(void) {
     if (n < 0) return 0;
     exe[n] = 0;
 #endif
-    if (!realpath(exe, resolved)) return 0;
+    return realpath(exe, resolved) != NULL;
+}
+
+int holmes_executable(unsigned char *out, size_t cap) {
+    char resolved[PATH_MAX];
+    if (!executable_path(resolved)) return 0;
+    size_t len = strlen(resolved);
+    if (len > cap) return 0;
+    memcpy(out, resolved, len);
+    return (int)len;
+}
+
+static int start_channel_worker(void) {
+    char resolved[PATH_MAX], script[PATH_MAX];
+    if (!executable_path(resolved)) return 0;
     char *sep = strrchr(resolved, '/');
     if (!sep) return 0;
     *sep = 0;

@@ -5,6 +5,7 @@ extern service System {
     fn sha256(text: [u8], mut out: [u8]) -> i32 = "holmes_sha256"
     fn secure(fd: i32) -> i32 = "holmes_private"
     fn ready(fd: i32, ms: i32) -> i32 = "holmes_ready"
+    fn executable(mut out: [u8]) -> i32 = "holmes_executable"
     fn control(data: [u8], mut out: [u8]) -> i32 = "holmes_control"
     fn https(url: std.ffi.CStr, header: std.ffi.CStr, data: [u8], mut out: [u8], @ptr mut written: [u64]) -> i32 = "holmes_https"
 }

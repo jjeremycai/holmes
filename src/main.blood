@@ -1,6 +1,6 @@
 namespace holmes
 
-priv const USAGE: str = "Usage:\n  holmes settings [PORT]   Choose browser or API on this device\n  holmes login CLIENT_ID [--read-only] [--dms]   Connect your X account through your own X app\n  holmes read              MCP server: digests and bookmarks, no posting\n  holmes feed              MCP server: X timeline and mentions, no X writes\n  holmes dms               MCP server: reads direct messages only\n  holmes post              MCP server: posting and sending messages only"
+priv const USAGE: str = "Usage:\n  holmes setup             Print setup steps for your local agent\n  holmes mcp [MODE]        Print the MCP configuration for this install\n  holmes set NAME=VALUE... Choose browser or API without the settings page\n  holmes routine           Print the digest prompt to schedule\n  holmes settings [PORT]   Choose browser or API on this device\n  holmes login CLIENT_ID [--read-only] [--dms]   Connect your X account through your own X app\n  holmes read              MCP server: digests and bookmarks, no posting\n  holmes feed              MCP server: X timeline and mentions, no X writes\n  holmes dms               MCP server: reads direct messages only\n  holmes post              MCP server: posting and sending messages only"
 
 priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Random, System }
     fails { mcp.Error, std.sys.IoError, std.io.TooLong } {
@@ -26,6 +26,39 @@ priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
         if (try settings(home, port)) is .Err(err) {
             std.sys.Stdio.eprintln(err.message)
             return 1
+        }
+    } else if command == "set" {
+        let changes: Vec<str> = []
+        let i: u64 = 1
+        loop {
+            changes.push(std.sys.Env.arg(i) ?? break)
+            i += 1
+        }
+        match try choose(home, changes) {
+            .Ok(saved) => std.sys.Stdio.write_out("Saved. $saved\n")?
+            .Err(err) => {
+                std.sys.Stdio.eprintln(err.message)
+                return 1
+            }
+        }
+    } else if command == "routine" && client.is_empty() {
+        std.sys.Stdio.write_out(ROUTINE)?
+    } else if command == "setup" && client.is_empty() {
+        match try setup_guide(home) {
+            .Ok(guide) => std.sys.Stdio.write_out(guide)?
+            .Err(err) => {
+                std.sys.Stdio.eprintln(err.message)
+                return 1
+            }
+        }
+    } else if command == "mcp" && std.sys.Env.arg(2).is_none() &&
+        (client.is_empty() || client == "feed" || client == "read" || client == "dms" || client == "post") {
+        match try mcp_config(home, if client.is_empty() { digest_mode(home) } else { client.clone() }) {
+            .Ok(config) => std.sys.Stdio.write_out(config)?
+            .Err(err) => {
+                std.sys.Stdio.eprintln(err.message)
+                return 1
+            }
         }
     } else if command == "login" && !client.is_empty() {
         let first = std.sys.Env.arg(2) ?? ""
