@@ -1,6 +1,6 @@
 # Holmes channels
 
-Send the newest saved digest by email, Telegram, Slack, Twilio SMS, Photon or Linq. In chat, reply to ask for the latest digest, pause delivery or leave a note. The adapters run in a separate Bun process. They read saved files and have no X tools.
+Send the newest saved digest by email, Telegram, Slack, Twilio SMS, Photon or Linq. In chat, reply to ask for the latest digest, pause delivery or leave a note. The adapters are TypeScript and run in a separate Bun process. They send when you run the command or turn on automatic delivery in settings. The digest itself runs on your agent's schedule. They read saved files and have no X tools.
 
 Holmes uses the MIT-licensed [Vercel Chat SDK](https://github.com/vercel/chat) with its [Telegram](https://chat-sdk.dev/adapters/official/telegram), [Slack](https://chat-sdk.dev/adapters/official/slack) and [Twilio](https://chat-sdk.dev/adapters/official/twilio) packages. Vercel hosting is optional. This service needs a persistent local filesystem.
 

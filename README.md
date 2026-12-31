@@ -4,9 +4,11 @@ Use X through your agents. You get a digest instead of a feed, and you post with
 
 - **Digest.** An agent reads your home timeline and mentions through the X API or your browser, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
 - **Post.** You tell an agent what to post. The API publishes your approved words and returns the link. In a browser, you review the draft and send it yourself.
-- **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks.
+- **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks. You can also let each digest bookmark a few posts that match your interests. That's off until you turn it on.
+- **Message.** Ask an agent to read your DMs, or send one with the exact words and recipient you approve. X is moving DMs to encrypted X Chat, which Holmes can only reach through your browser.
+- **Notifications.** The browser covers the whole tab. The API only has mentions, and Holmes says so.
 
-The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs all three modes. The agent still chooses the posts and writes the digest.
+The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. The agent still chooses the posts and writes the digest.
 
 It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can use it. By default everything stays in one folder on your computer.
 
@@ -25,6 +27,8 @@ You bring your own developer app and pay X directly. Browser reads have no X API
 | Media returned by an expansion | $0.005 each |
 | Post | $0.015, or $0.20 with a link in it |
 | Bookmark a post | $0.005 |
+| Read a direct message | $0.010 each |
+| Send a direct message | $0.015, plus $0.010 to look up the recipient |
 | Read one of your own bookmarks, through an app you own | $0.001 |
 
 The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions and 20 bookmarks. For an app owner, that comes to $0.08 before authors and media if every result is new. Author expansions can add $0.01 per distinct user, including the authors of bookmarks. Check your developer account for current pricing and set a spending limit before scheduling runs.
@@ -49,15 +53,20 @@ Open **Holmes** from Applications, or run `./holmes settings` and open [the cont
 
 | Task | Browser | API |
 | --- | --- | --- |
-| Feed and mentions | Your agent opens Following and Mentions. | Holmes requests the timeline and mentions directly. |
+| Feed and notifications | Your agent opens Following and the notifications tab. | Holmes requests the timeline and mentions directly. X has no API for follows, likes, reposts or its own notices, so those are missing. |
 | Bookmarks | Your agent reads or saves bookmarks. This also skips the API call when starting a digest. | Holmes fetches up to 20 bookmarks at the start of a digest. It can also read or save them on request. |
 | Posting | Your agent opens a draft for you to review and submit. | Holmes publishes the exact post or reply you approved. |
+| Direct messages | Your agent reads them in X. To send, it fills in the message and you press Send. | Holmes reads and sends unencrypted messages only. |
 
-Choose **Save connections** to apply the three settings to the native servers sharing this Holmes folder. They check `~/.holmes/routes.json` on each X tool call. Use the same `HOLMES_HOME` for settings and your agents if you changed it. The settings page checks for a saved login locally. Sign-in starts only when you choose **Connect X**.
+**Direct messages.** From January 1, 2027, [X upgrades eligible one-to-one chats to encrypted X Chat](https://docs.x.com/xchat/migrate-from-legacy-dms). The older API that Holmes uses still covers past unencrypted messages from the last 30 days and people without X Chat keys. It can't read or send in encrypted chats. Browser is the default for that reason.
+
+**Bookmark matches.** When on, an agent using `read` can bookmark posts during a digest with `bookmark_match`. Holmes allows three in any six hours, across all your agents, and the agent has to quote words from your saved interests. Holmes can't check that the post really fits. The `feed` server never gets this tool.
+
+Choose **Save connections** to apply the settings to the native servers sharing this Holmes folder. They check `~/.holmes/routes.json` on each X tool call. Use the same `HOLMES_HOME` for settings and your agents if you changed it. The settings page checks for a saved login locally. Sign-in starts only when you choose **Connect X**.
 
 For scheduled digests, use `feed` with [the connection-aware prompt](prompts/routed.md). Your agent needs a browser signed in to X for any browser tasks. Holmes returns instructions and links for those tasks. It never switches to the other connection if one fails. Existing routines with hardcoded browser instructions and hosted web adapters run independently.
 
-Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API. **Use defaults** selects Browser for the feed and API for bookmarks and posting. You still need to save.
+Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API and offers posts only. **Use defaults** selects Browser for the feed and direct messages, API for bookmarks and posting, and leaves Bookmark matches off. You still need to save. Settings saved by an older version keep working with those defaults for the new choices.
 
 ### 1. Connect X
 
@@ -66,6 +75,8 @@ Skip API sign-in if all tasks use Browser. To use the API, sign in once on your 
 1. In the [X developer console](https://console.x.com), choose **Native App**. Use read access for the API feed. Enable **Read and write** if you want to post or bookmark.
 2. Add this callback URL exactly: `http://127.0.0.1:4815/callback`
 3. Paste the public client ID in **X connections**. Choose write access only if you want to post or bookmark. Select **Connect X**, then approve on X.
+
+For direct messages through the API, give the app **Read and write and Direct message** permission and choose direct message access too. Without write access, Holmes can read messages but not send them. A sign-in from before this option doesn't cover messages, so sign in again. In a terminal, use `./holmes login YOUR_CLIENT_ID`, with `--read-only` to leave out write access and `--dms` to add messages.
 
 A successful login replaces the sign-in for that folder. Set `HOLMES_HOME` to a separate private directory if you want two sign-ins. Give the agent the same setting. Holmes will set the directory permissions to 0700.
 
@@ -84,15 +95,16 @@ Open **Connect an agent**. Copy the generated MCP configuration or add the displ
 
 | Command | What it can do |
 | --- | --- |
-| `/path/to/holmes/holmes feed` | Read the home timeline, mentions and bookmarks. Start, save and read digests. No X writes. |
-| `/path/to/holmes/holmes read` | Start, save and read digests. Read and add bookmarks. After you save settings, read the timeline and mentions too. |
-| `/path/to/holmes/holmes post` | Post to X, including replies. Give this only to an agent you talk to directly and have it ask before each post. |
+| `/path/to/holmes/holmes feed` | Read the home timeline, mentions, notifications and bookmarks. Start, save and read digests. No X writes. |
+| `/path/to/holmes/holmes read` | Start, save and read digests. Read and add bookmarks. After you save settings, read the timeline, mentions and notifications too, and save matches if you turned that on. |
+| `/path/to/holmes/holmes dms` | Read direct messages and nothing else. Give this only to an agent you ask to read them, not to a scheduled routine. |
+| `/path/to/holmes/holmes post` | Post to X, including replies. After you save settings, send direct messages too. It cannot read anything. Give this only to an agent you talk to directly and have it ask before each post. |
 
 Existing Bun setups can keep running `bun /path/to/holmes/src/cli.ts read` or `post` after building the binary. The launcher forwards to the native server. Your existing interests, sign-in and digests stay in the same folder.
 
 ### 4. Schedule the digest
 
-If you saved preferences, open **Connect an agent → Schedule a digest**. Copy [the routine prompt](prompts/routed.md) into a scheduled task with access to `holmes feed`. The schedule belongs to your agent. The two original prompts below assume you have never saved settings.
+If you saved preferences, open **Connect an agent → Schedule a digest**. Copy [the routine prompt](prompts/routed.md) into a scheduled task with access to `holmes feed`, or `holmes read` if Bookmark matches is on. The schedule belongs to your agent: change the times there. Holmes has no scheduler. The two original prompts below assume you have never saved settings.
 
 For **API reads**, give your agent only `feed` and schedule [the API prompt](prompts/feed.md). Each call to [`timeline_read`](https://docs.x.com/x-api/users/get-timeline) or [`mentions_read`](https://docs.x.com/x-api/users/get-mentions) reads one page. Both accept `count` (5 to 100, default 10), `sinceId` (a quoted post ID) and `media` (default false). Media adds links, preview URLs and alt text when available. A page can miss parts of a thread. No browser, cookies or page rendering are involved.
 
@@ -106,14 +118,14 @@ For chat replies, register the webhook URLs with each provider and start the loc
 
 ## Safety
 
-- **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. The `read` server can add bookmarks. The `feed` server has no X write tools. Both can spend API credits. Keep both separate from the posting server.
+- **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. The `read` server can add bookmarks. The `feed` server has no X write tools. Direct messages have their own read-only server, so an agent reading public posts can't see them through Holmes. Both can spend API credits. Keep both separate from the posting server.
 - **This isn't a sandbox.** An agent that can run commands on your computer can start the posting server itself, or read your sign-in from `~/.holmes`. Don't give your reading agent a terminal.
 - **Your sign-in** is stored in `~/.holmes/x-login.json`, readable only by your user account. To disconnect, delete that file and remove the app in X under **Settings > Security and account access > Apps and sessions**.
-- **Failed posts aren't retried.** If X doesn't confirm a post, Holmes says so and tells the agent to check before trying again.
+- **Failed posts and messages aren't retried.** If X doesn't confirm one, Holmes says so and tells the agent to check before trying again.
 
 ## Run it somewhere else
 
-`src/server.ts` and `src/x.ts` use only web-standard APIs, so they also run in places like Cloudflare Workers. Implement the `Host` interface with your own storage and X sign-in, then pass it to `createServer`. These TypeScript exports preserve the original `read` and `post` modes for web hosts. The additional `feed` mode runs in the native executable.
+`src/server.ts` and `src/x.ts` use only web-standard APIs, so they also run in places like Cloudflare Workers. Implement the `Host` interface with your own storage and X sign-in, then pass it to `createServer`. These TypeScript exports preserve the original `read` and `post` modes for web hosts. The `feed` and `dms` modes, direct messages, notifications and Bookmark matches run only in the native executable.
 
 ## Develop
 
