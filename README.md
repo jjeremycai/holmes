@@ -13,7 +13,7 @@ The standalone server is written in [Blood](https://blood-lang.org/). One native
 It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can use it. By default everything stays in one folder on your computer.
 
 > [!WARNING]
-> **Automating the X website can get your account suspended.** [X's automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid scripting its website, and an agent reading your feed in a browser may count. Choose API for every task to avoid browser automation. X still applies its developer rules and rate limits.
+> **Browser mode can get your X account permanently suspended.** [X's developer guidelines](https://github.com/xdevplatform/docs/blob/main/developer-guidelines.mdx) say non-API automation, including browser automation, results in permanent suspension. The API is the route X permits. A browser signed in to X can also post and send messages, even when your agent only has the Holmes read server.
 
 ## What it costs
 
@@ -58,6 +58,18 @@ Open **Holmes** from Applications, or run `./holmes settings` and open [the cont
 | Posting | Your agent opens a draft for you to review and submit. | Holmes publishes the exact post or reply you approved. |
 | Direct messages | Your agent reads them in X. To send, it fills in the message and you press Send. | Holmes reads and sends unencrypted messages only. |
 
+**Browser.** If any task uses Browser, choose which one your agent uses. Holmes shows its setup steps and names it in the instructions it gives your agent. It doesn't install, start or control any of them.
+
+| Browser | How it reaches X |
+| --- | --- |
+| [Aside](https://aside.com) (default) | Aside's own browser, signed in to X. |
+| [Playwright MCP](https://github.com/microsoft/playwright/tree/main/packages/extension#readme) | Your signed-in Chrome, through Microsoft's Playwright Extension. You choose the tabs and approve each connection. It can still read cookies from the whole profile, and Microsoft says it is not a security boundary. |
+| [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/advanced-usage.md#user-data-directory) | A separate Chrome profile signed in only to X. Attaching it to your normal profile would expose every open window. |
+| [agent-browser](https://agent-browser.dev/sessions) | A separate profile signed in only to X, in its own copy of Chrome. |
+| Another browser | Any agent that runs local MCP servers and controls a browser signed in to X, such as Browser Use, Claude in Chrome, ChatGPT in Chrome or Grok's built-in browser. |
+
+The separate profiles live in `~/.holmes/browsers`. Delete a profile's folder to remove its X sign-in from this computer.
+
 **Direct messages.** From January 1, 2027, [X upgrades eligible one-to-one chats to encrypted X Chat](https://docs.x.com/xchat/migrate-from-legacy-dms). The older API that Holmes uses still covers past unencrypted messages from the last 30 days and people without X Chat keys. It can't read or send in encrypted chats. Browser is the default for that reason.
 
 **Bookmark matches.** When on, an agent using `read` can bookmark posts during a digest with `bookmark_match`. Holmes allows three in any six hours, across all your agents, and the agent has to quote words from your saved interests. Holmes can't check that the post really fits. The `feed` server never gets this tool.
@@ -66,7 +78,7 @@ Choose **Save connections** to apply the settings to the native servers sharing 
 
 For scheduled digests, use `feed` with [the connection-aware prompt](prompts/routed.md). Your agent needs a browser signed in to X for any browser tasks. Holmes returns instructions and links for those tasks. It never switches to the other connection if one fails. Existing routines with hardcoded browser instructions and hosted web adapters run independently.
 
-Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API and offers posts only. **Use defaults** selects Browser for the feed and direct messages, API for bookmarks and posting, and leaves Bookmark matches off. You still need to save. Settings saved by an older version keep working with those defaults for the new choices.
+Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API and offers posts only. **Use defaults** selects Browser for the feed and direct messages, API for bookmarks and posting, Aside as the browser, and leaves Bookmark matches off. You still need to save. Settings saved by an older version keep working with those defaults for the new choices.
 
 ### 1. Connect X
 
@@ -100,7 +112,7 @@ and design. I always want to see posts from @someone. No politics.
 | Command | What it does |
 | --- | --- |
 | `holmes mcp [MODE]` | Prints the MCP configuration. Defaults to `feed`, or `read` when Bookmark matches is on. |
-| `holmes set feed=browser posting=api` | Saves connection choices. Also takes `bookmarks`, `messages` and `saves`. |
+| `holmes set feed=browser posting=api` | Saves connection choices. Also takes `bookmarks`, `messages`, `saves` and `browser`. |
 | `holmes routine` | Prints the digest prompt to schedule. |
 
 These are commands, not MCP tools, so an agent reading X through Holmes can't use them to change its own access. You still create the X app and approve the sign-in. Use a different agent for setup than the one that reads your feed on a schedule.

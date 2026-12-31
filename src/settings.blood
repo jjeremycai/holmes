@@ -90,21 +90,26 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial:
         return edit_settings(fd, home, path, request_line[0] == "POST", body)?
     }
     if request_line[0] == "GET" && path == "/" {
-        return respond(fd, "200 OK", "text/html", PAGE.replace("@HERO@", HERO))
+        return respond(fd, "200 OK", "text/html",
+            PAGE.replace("@WARNING@", BROWSER_WARNING).replace("@GUIDELINES@", X_GUIDELINES).replace("@HERO@", HERO))
+    }
+    if request_line[0] == "GET" && path == "/browsers" {
+        return respond(fd, "200 OK", "application/json", browser_list(home)?)
     }
     if request_line[0] == "POST" && path.starts_with("/routes/") {
         let parts = path.split("/")
-        let err = "Choose browser or api for each task, and on or off for interest bookmarks."
-        if parts.len() != 5 && parts.len() != 7 { return respond(fd, "400 Bad Request", "text/plain", err) }
-        // The three-part form leaves the newer choices alone.
-        let r = if parts.len() == 7 { defaults() } else { routes(home, .Read) ?? defaults() }
+        let err = "Choose browser or api for each task, on or off for interest bookmarks, and a listed browser."
+        if parts.len() != 5 && parts.len() != 7 && parts.len() != 8 { return respond(fd, "400 Bad Request", "text/plain", err) }
+        // The shorter forms leave the newer choices alone.
+        let r = routes(home, .Read) ?? defaults()
         r.feed = parts[2].clone()
         r.bookmarks = parts[3].clone()
         r.posting = parts[4].clone()
-        if parts.len() == 7 {
+        if parts.len() >= 7 {
             r.messages = parts[5].clone()
             r.saves = parts[6].clone()
         }
+        if parts.len() == 8 { r.browser = parts[7].clone() }
         if !valid_routes(r) { return respond(fd, "400 Bad Request", "text/plain", err) }
         secure_folder(home)?
         write_private(std.path.join(home, "routes.json"), std.json.encode(r))?

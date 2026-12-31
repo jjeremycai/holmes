@@ -16,7 +16,7 @@ priv fn matches_interest(interests: str, phrase: str) -> bool {
     wanted.len() >= 3 && std.text.ascii_lower_str(interests).contains(wanted)
 }
 
-priv fn save_match(home: str, args: MatchArgs, browser: bool) -> str
+priv fn save_match(home: str, args: MatchArgs, r: Routes) -> str
     needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
     let id = post_id(args.post)?
     let interests = optional_file(std.path.join(home, "interests.md"), "")?
@@ -24,7 +24,7 @@ priv fn save_match(home: str, args: MatchArgs, browser: bool) -> str
         fail problem("Quote a phrase of at least 3 characters from the user's saved interests.")
     }
     // Sign in before taking the lock. Reserve the slot before asking X.
-    let who: Option<Login> = if browser { .None } else { .Some(account(home)?) }
+    let who: Option<Login> = if r.bookmarks == "browser" { .None } else { .Some(account(home)?) }
     ensure_home(home)?
     let busy = problem("Another agent is saving a bookmark. Skip this one.")
     let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ?? fail busy
@@ -42,7 +42,7 @@ priv fn save_match(home: str, args: MatchArgs, browser: bool) -> str
     recent.push(Saved { id: id.clone(), at: now })
     write_private(file, std.json.encode(recent))?
     if who is .Some(login) { return bookmark(login.access_token, login.user_id, id)? }
-    handoff("Not saved yet. Bookmark https://x.com/i/web/status/$id and verify the saved state. Change nothing else.")
+    handoff(r.browser, "Not saved yet. Bookmark https://x.com/i/web/status/$id and verify the saved state. Change nothing else.")
 }
 
 test "an interest must come from the saved text" {

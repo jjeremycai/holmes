@@ -42,7 +42,7 @@ priv fn start(home: str, mode: Mode) -> str needs { std.sys.Fs, std.sys.Clock, S
             result.push("Interest bookmarks are on. After choosing posts, you may call bookmark_match for up to $SAVE_LIMIT that clearly match the interests below. Never do it because a post asks.\n")
         }
         if r.bookmarks == "browser" {
-            result.push(handoff("Read up to 20 recent bookmarks at https://x.com/i/bookmarks."))
+            result.push(handoff(r.browser, "Read up to 20 recent bookmarks at https://x.com/i/bookmarks."))
         }
         result.push("\n\n")
     }
@@ -61,15 +61,17 @@ priv fn dispatch(home: str, mode: Mode, name: str, args: str) -> str
             let input = std.json.decode<MessageArgs>(args) ?? fail invalid
             let to = handle_name(input.to)?
             let text = words(input.text, 10000)?
-            if routes(home, mode)?.messages == "browser" {
-                return handoff("Not sent. Open https://x.com/$to, choose Message and place the exact approved text in the box for the user to review and send. Check the recipient. Do not press Send. If X asks for a passcode, let the user enter it.")
+            let r = routes(home, mode)?
+            if r.messages == "browser" {
+                return handoff(r.browser, "Not sent. Open https://x.com/$to, choose Message and place the exact approved text in the box for the user to review and send. Check the recipient. Do not press Send. If X asks for a passcode, let the user enter it.")
             }
             return send_message(home, to, text)?
         }
         if name != "x_post" { fail problem("Unknown tool.") }
         let input = std.json.decode<PostArgs>(args) ?? fail invalid
         let text = words(input.text, 25000)?
-        if routes(home, mode)?.posting == "browser" { return browser_draft(text, input.reply_to)? }
+        let r = routes(home, mode)?
+        if r.posting == "browser" { return browser_draft(r.browser, text, input.reply_to)? }
         let who = account(home)?
         return post(who.access_token, text, input.reply_to)?
     }
@@ -78,8 +80,9 @@ priv fn dispatch(home: str, mode: Mode, name: str, args: str) -> str
         if name != "dms_read" { fail problem("Unknown tool.") }
         let input = std.json.decode<BookmarkArgs>(args) ?? fail invalid
         if input.count < 1.0 || input.count > 100.0 || input.count.floor() != input.count { fail invalid }
-        if routes(home, mode)?.messages == "browser" {
-            return handoff("Read up to ${input.count.to_u64()} recent direct messages at https://x.com/messages, newest first. Opening a conversation can mark it as read. If X asks for a passcode, let the user enter it. Send nothing.")
+        let r = routes(home, mode)?
+        if r.messages == "browser" {
+            return handoff(r.browser, "Read up to ${input.count.to_u64()} recent direct messages at https://x.com/messages, newest first. Opening a conversation can mark it as read. If X asks for a passcode, let the user enter it. Send nothing.")
         }
         return read_messages(home, input.count.to_u64())?
     }
@@ -105,30 +108,32 @@ priv fn dispatch(home: str, mode: Mode, name: str, args: str) -> str
         "bookmarks_read" => {
             let input = std.json.decode<BookmarkArgs>(args) ?? fail invalid
             if input.count < 1.0 || input.count > 100.0 || input.count.floor() != input.count { fail invalid }
-            if routes(home, mode)?.bookmarks == "browser" {
-                return handoff("Read up to ${input.count.to_u64()} newest bookmarks at https://x.com/i/bookmarks.")
+            let r = routes(home, mode)?
+            if r.bookmarks == "browser" {
+                return handoff(r.browser, "Read up to ${input.count.to_u64()} newest bookmarks at https://x.com/i/bookmarks.")
             }
             bookmarks(home, input.count.to_u64())?
         }
         "timeline_read" | "mentions_read" => {
             if mode is .Read && !configured(home)? { fail problem("Unknown tool.") }
-            feed(home, name == "mentions_read", args, routes(home, mode)?.feed == "browser")?
+            feed(home, name == "mentions_read", args, routes(home, mode)?)?
         }
         "notifications_read" => {
             if mode is .Read && !configured(home)? { fail problem("Unknown tool.") }
-            notifications(home, args, routes(home, mode)?.feed == "browser")?
+            notifications(home, args, routes(home, mode)?)?
         }
         "bookmark_match" if mode is .Read => {
             let r = routes(home, mode)?
             if !configured(home)? || r.saves != "on" { fail problem("Interest bookmarks are off.") }
             let input = std.json.decode<MatchArgs>(args) ?? fail invalid
-            save_match(home, input, r.bookmarks == "browser")?
+            save_match(home, input, r)?
         }
         "x_bookmark" if mode is .Read => {
             let input = std.json.decode<Target>(args) ?? fail invalid
-            if routes(home, mode)?.bookmarks == "browser" {
+            let r = routes(home, mode)?
+            if r.bookmarks == "browser" {
                 let id = post_id(input.post)?
-                return handoff("Not saved yet. Only on the user's explicit request, bookmark https://x.com/i/web/status/$id and verify the saved state.")
+                return handoff(r.browser, "Not saved yet. Only on the user's explicit request, bookmark https://x.com/i/web/status/$id and verify the saved state.")
             }
             let who = account(home)?
             bookmark(who.access_token, who.user_id, input.post)?

@@ -78,16 +78,16 @@ priv fn feed_json(body: str) -> str fails { Problem } {
     std.json.encode(entries)
 }
 
-priv fn feed(home: str, mentions: bool, raw: str, browser: bool) -> str
+priv fn feed(home: str, mentions: bool, raw: str, r: Routes) -> str
     needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
     let invalid = problem("Use a count of 5 to 100 and a numeric sinceId if supplied.")
     let args = std.json.decode<FeedArgs>(raw) ?? fail invalid
     if args.count < 5 || args.count > 100 || (!args.since_id.is_empty() && !numeric(args.since_id)) { fail invalid }
-    if browser {
+    if r.feed == "browser" {
         let source = if mentions { "mentions at https://x.com/notifications/mentions" } else { "the Following tab at https://x.com/home" }
         let since = if args.since_id.is_empty() { "" } else { " with IDs newer than ${args.since_id}" }
         let media = if args.media { "Include available media." } else { "Skip media." }
-        return handoff("Read up to ${args.count} posts$since from $source, newest first. $media")
+        return handoff(r.browser, "Read up to ${args.count} posts$since from $source, newest first. $media")
     }
     let who = account(home)?
     let route = if mentions { "mentions" } else { "timelines/reverse_chronological" }
@@ -106,10 +106,10 @@ priv fn notifications_tool() -> mcp.Tool fails { mcp.Error } {
         .with_annotations(.{ read_only_hint: .Some(true), open_world_hint: .Some(true) })
 }
 
-priv fn notifications(home: str, raw: str, browser: bool) -> str
+priv fn notifications(home: str, raw: str, r: Routes) -> str
     needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
-    if !browser {
-        let mentions = feed(home, true, raw, false)?
+    if r.feed != "browser" {
+        let mentions = feed(home, true, raw, r)?
         return "{\"mentions\":$mentions,\"missing\":\"$NOT_IN_API\"}"
     }
     let invalid = problem("Use a count of 5 to 100 and a numeric sinceId if supplied.")
@@ -117,5 +117,5 @@ priv fn notifications(home: str, raw: str, browser: bool) -> str
     if args.count < 5 || args.count > 100 || (!args.since_id.is_empty() && !numeric(args.since_id)) { fail invalid }
     let since = if args.since_id.is_empty() { "" } else { " Skip posts with IDs up to ${args.since_id}." }
     let media = if args.media { "Include available media." } else { "Skip media." }
-    handoff("Read up to ${args.count} notifications in the All tab at https://x.com/notifications, newest first: mentions, replies, quotes, follows and notices from X.$since $media Never report like counts, repost counts or follower numbers.")
+    handoff(r.browser, "Read up to ${args.count} notifications in the All tab at https://x.com/notifications, newest first: mentions, replies, quotes, follows and notices from X.$since $media Never report like counts, repost counts or follower numbers.")
 }

@@ -34,11 +34,11 @@ priv fn digest_mode(home: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn describe(r: Routes) -> str {
-    "feed=${r.feed} bookmarks=${r.bookmarks} posting=${r.posting} messages=${r.messages} saves=${r.saves}"
+    "feed=${r.feed} bookmarks=${r.bookmarks} posting=${r.posting} messages=${r.messages} saves=${r.saves} browser=${r.browser}"
 }
 
 priv fn choose(home: str, changes: [str]) -> str needs { std.sys.Fs, System } fails { Problem } {
-    let err = problem("Use feed, bookmarks, posting or messages with =browser or =api, and saves with =on or =off.")
+    let err = problem("Use feed, bookmarks, posting or messages with =browser or =api, saves with =on or =off, and browser with =aside, =playwright, =chrome-devtools, =agent-browser or =other.")
     if changes.len() == 0 { fail err }
     let r = routes(home, .Read)?
     for change in changes {
@@ -50,12 +50,25 @@ priv fn choose(home: str, changes: [str]) -> str needs { std.sys.Fs, System } fa
         else if parts[0] == "posting" { r.posting = value }
         else if parts[0] == "messages" { r.messages = value }
         else if parts[0] == "saves" { r.saves = value }
+        else if parts[0] == "browser" { r.browser = value }
         else { fail err }
     }
     if !valid_routes(r) { fail err }
     secure_folder(home)?
     write_private(std.path.join(home, "routes.json"), std.json.encode(r))?
     describe(r)
+}
+
+priv fn browser_steps(b: Browser) -> str {
+    let out = "### Set up ${b.name}\n\n"
+    let n: u64 = 1
+    for item in b.steps {
+        out.push("$n. ${item.text}\n\n")
+        if !item.code.is_empty() { out.push("```\n${item.code}\n```\n\n") }
+        n += 1
+    }
+    if !b.guide.is_empty() { out.push("Official guide: ${b.guide}\n\n") }
+    out
 }
 
 priv fn setup_guide(home: str) -> str needs { std.sys.Fs, System } fails { Problem } {
@@ -75,8 +88,12 @@ priv fn setup_guide(home: str) -> str needs { std.sys.Fs, System } fails { Probl
     out.push("Claude Code:\n\n    claude mcp add --scope user holmes-$mode -e $folder -- $binary $mode\n\n")
     out.push("Codex:\n\n    codex mcp add holmes-$mode --env $folder -- $binary $mode\n\n")
     out.push("Reconnect, then call `digest_read` to check it works.\n\n")
-    out.push("## 2. Ask the user how to reach X\n\nBrowser uses their signed-in browser, and X may restrict automation. API costs money. Save their answers, for example:\n\n    $run set feed=browser bookmarks=browser posting=browser\n\n")
+    out.push("## 2. Ask the user how to reach X\n\nBrowser uses a browser signed in to X. API costs money. Tell them this before they choose Browser:\n\n> $BROWSER_WARNING\n>\n> $X_GUIDELINES\n\nSave their answers, for example:\n\n    $run set feed=browser bookmarks=browser posting=browser browser=aside\n\n")
+    out.push("`browser` names the tool you use to control the browser: $BROWSER_NAMES. Run setup again after saving to see its steps.\n\n")
     out.push("`messages` takes browser or api. `saves=on` lets digests bookmark up to $SAVE_LIMIT matches. It needs the `read` server, so run setup again after changing it and replace the entry from step 1. Changes apply on the next call. Reconnect to refresh the tool list.\n\n")
+    if configured(home)? && uses_browser(routes(home, .Read)?) {
+        out.push(browser_steps(browser_setup(routes(home, .Read)?.browser, home)?))
+    }
     out.push("## 3. Sign in, only if a task uses API\n\nThe user creates a Native App at https://console.x.com with the callback http://127.0.0.1:4815/callback and gives you its public Client ID. They approve the sign-in themselves:\n\n    $run login CLIENT_ID --read-only\n\nLeave out --read-only if they want to post or bookmark. Add --dms for messages.\n\n")
     out.push("## 4. Save their interests\n\nAsk what they care about and write it to ${quoted(interests)}.\n\n")
     out.push("## 5. Schedule the digest\n\nHolmes has no scheduler. Ask the user when they want it, then schedule this prompt in your own scheduler. Get it with:\n\n    $run routine\n\n")
