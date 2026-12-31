@@ -1,0 +1,36 @@
+namespace holmes
+
+extern service System {
+    fn rmdir(path: std.ffi.CStr) -> i32 = "rmdir"
+    fn sha256(text: [u8], mut out: [u8]) -> i32 = "holmes_sha256"
+    fn secure(fd: i32) -> i32 = "holmes_private"
+    fn ready(fd: i32, ms: i32) -> i32 = "holmes_ready"
+    fn https(url: std.ffi.CStr, header: std.ffi.CStr, data: [u8], mut out: [u8], @ptr mut written: [u64]) -> i32 = "holmes_https"
+}
+
+priv struct Problem { message: str }
+priv fn problem(message: str) -> Problem { Problem { message: message.clone() } }
+
+priv struct Response { status: i32, body: str }
+
+priv fn request(path: str, token: str, body: str) -> Response needs { System } {
+    let header = if token.is_empty() { "" } else { "Authorization: Bearer $token" }
+    let failed = Response { status: 0, body: "" }
+    provide { std.mem.Arena } {
+        let url = std.ffi.CStr.from_str("https://api.x.com/2$path") ?? return failed
+        let auth = std.ffi.CStr.from_str(header) ?? return failed
+        let buf = Vec.filled<u8>(8388608, 0)
+        let n = [0u64; 1]
+        let status = System.https(url, auth, body, mut buf.items.slice_mut(0, 8388608), mut n)
+        let text = std.text.from_utf8_slice(buf[..n[0]]) ?? ""
+        Response { status, body: move text }
+    }
+}
+
+test "system hash" {
+    provide { System } {
+        let digest = [0u8; 32]
+        assert System.sha256("abc", mut digest) == 1
+        assert std.enc.base64_str(digest, .UrlNoPad) == "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0"
+    }
+}

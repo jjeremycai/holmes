@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { mkdir, rm, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { ensureHome, readOptional, writePrivate } from "./home.ts"
-import { callX, type Account, type Fetch } from "./x.ts"
+import { callX, type Account, type Fetch } from "../../src/x.ts"
 
 export const CALLBACK = "http://127.0.0.1:4815/callback"
 const TOKEN_URL = "https://api.x.com/2/oauth2/token"

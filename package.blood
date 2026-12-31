@@ -1,0 +1,13 @@
+Package {
+    name: "holmes"
+    version: "0.1.0"
+    entry: "holmes.main"
+    toolchain: "0.0.25"
+    caps: [.Fs, .Env, .Stdio, .Net, .Clock, .Random]
+    deps: [Dep { name: "mcp", source: .Blood }]
+    ffi: Ffi {
+        symbols: ["holmes_*", "rmdir"]
+        common: Link { c_sources: ["native/system.c"], libs: ["curl"] }
+        linux: Link { libs: ["crypto"] }
+    }
+}

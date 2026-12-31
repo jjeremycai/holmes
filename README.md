@@ -2,50 +2,55 @@
 
 Use X through your agents. You get a digest instead of a feed, and you post without seeing how it did.
 
-- **Digest.** An agent with a browser reads your Following feed, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
+- **Digest.** An agent reads your home timeline and mentions through the X API or your browser, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
 - **Post.** You tell an agent what to post. It posts your words and gives you the link, with no numbers.
 - **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks.
 
-Holmes is early. The tests pass, but it hasn't had weeks of real use yet.
+The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs all three modes. The agent still chooses the posts and writes the digest.
 
 It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can use it. By default everything stays in one folder on your computer.
 
 > [!WARNING]
-> **X can suspend your account for this.** [X's automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid scripting its website, and an agent reading your feed in a browser may count. Posting and bookmarking use X's official API and don't carry that risk. Reading does, so decide whether your account is worth it.
+> **Automating the X website can get your account suspended.** [X's automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid scripting its website, and an agent reading your feed in a browser may count. Use `feed` to read through the official API without automating a browser. X still applies its developer rules and rate limits.
 
 ## What it costs
 
-You bring your own X developer app and pay X directly. Reading your feed through a browser agent costs nothing in X fees. In December 2026 X charged:
+You bring your own developer app and pay X directly. Browser reads have no X API fee. Both digest modes can fetch your bookmarks. The API feed also requests authors and optionally media. [X lists these rates](https://docs.x.com/x-api/getting-started/pricing) and can change them.
 
 | Action | Price |
 | --- | --- |
+| Home timeline | $0.005 per post |
+| Read your own mentions through your own app | $0.001 each |
+| Author returned by an expansion | $0.010 each |
+| Media returned by an expansion | $0.005 each |
 | Post | $0.015, or $0.20 with a link in it |
 | Bookmark a post | $0.005 |
 | Read one of your own bookmarks, through an app you own | $0.001 |
 
-Each digest reads your 20 newest bookmarks to learn your taste, which is at most 2 cents. [Check X's current prices](https://docs.x.com/x-api/getting-started/pricing) before you start.
+The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions and 20 bookmarks. For an app owner, that comes to $0.08 before authors and media if every result is new. Author expansions can add $0.01 per distinct user, including the authors of bookmarks. Check your developer account for current pricing and set a spending limit before scheduling runs.
 
 ## Set it up
 
-You need [Bun](https://bun.sh) 1.5 or newer.
+Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). On Apple Silicon, install the Xcode command line tools. On Linux you need Clang, libcurl and OpenSSL development headers. The native server uses libcurl for HTTPS and the system SHA-256 implementation for sign-in.
 
 ```sh
-git clone https://github.com/jjeremycai/holmes
-cd holmes
-bun install
+# From the root of this checkout
+blood build -o holmes
 ```
 
 ### 1. Connect X
 
-You can skip this if you only want digests.
+Skip sign-in for browser digests without bookmarks. To use the API feed, sign in once on your computer. The approval link opens X and returns to a listener on your own machine.
 
-1. In the [X developer console](https://console.x.com), create an app with **Read and write** permission and the type **Native App**.
+1. In the [X developer console](https://console.x.com), choose **Native App**. Use read access for the API feed. Enable **Read and write** if you want to post or bookmark.
 2. Add this callback URL exactly: `http://127.0.0.1:4815/callback`
 3. Copy the app's **OAuth 2.0 Client ID** and run:
 
 ```sh
-bun src/cli.ts login YOUR_CLIENT_ID
+./holmes login YOUR_CLIENT_ID --read-only
 ```
+
+For posting or bookmarking, omit `--read-only`. A successful login replaces the sign-in for that folder. Set `HOLMES_HOME` to a separate private directory if you want two sign-ins. Give the agent the same setting. Holmes will set the directory permissions to 0700.
 
 ### 2. Say what you care about
 
@@ -58,40 +63,52 @@ and design. I always want to see posts from @someone. No politics.
 
 ### 3. Add it to your agents
 
-Holmes runs as two separate servers:
+Add one command to your agent as a standard input/output MCP server. Use the absolute path to the executable.
 
 | Command | What it can do |
 | --- | --- |
-| `bun /path/to/holmes/src/cli.ts read` | Save and read digests, read your bookmarks, and bookmark posts |
-| `bun /path/to/holmes/src/cli.ts post` | Post to X, and nothing else |
+| `/path/to/holmes/holmes feed` | Read the home timeline, mentions and bookmarks. Start, save and read digests. No X writes. |
+| `/path/to/holmes/holmes read` | Start, save and read digests. Read and add bookmarks. Your agent supplies the browser. |
+| `/path/to/holmes/holmes post` | Post to X, including replies. Give this only to an agent you talk to directly and have it ask before each post. |
 
-Give the agent that reads X only `read`. Give `post` to an agent you talk to directly, and have it ask before each post. If an app can't find `bun`, use the full path that `which bun` prints.
+Existing Bun setups can keep running `bun /path/to/holmes/src/cli.ts read` or `post` after building the binary. The launcher forwards to the native server. Your existing interests, sign-in and digests stay in the same folder.
 
 ### 4. Schedule the digest
 
-In an agent that can use a browser where you're signed in to X, schedule [the digest prompt](prompts/digest.md) once or twice a day.
+For **API reads**, give your agent only `feed` and schedule [the API prompt](prompts/feed.md). Each call to [`timeline_read`](https://docs.x.com/x-api/users/get-timeline) or [`mentions_read`](https://docs.x.com/x-api/users/get-mentions) reads one page. Both accept `count` (5 to 100, default 10), `sinceId` (a quoted post ID) and `media` (default false). Media adds links, preview URLs and alt text when available. A page can miss parts of a thread. No browser, cookies or page rendering are involved.
 
-In [Aside](https://aside.com), for example: add the `read` command under **Settings > Capabilities > MCPs > Add connector > Command**, then create a routine under **Settings > Routines** with the prompt. Your computer has to be awake with Aside open.
+For **browser reads**, give your signed-in agent only `read` and schedule [the original prompt](prompts/digest.md). In [Aside](https://aside.com) add the command under **Settings > Capabilities > MCPs > Add connector > Command**, then create a routine under **Settings > Routines**. Keep the computer awake with Aside open.
 
 ## Safety
 
-- **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. It can bookmark, so the worst a hostile post can do through it is save something or write a bad digest.
+- **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. The browser mode can add bookmarks. The API mode can spend credits. Keep both separate from the posting server.
 - **This isn't a sandbox.** An agent that can run commands on your computer can start the posting server itself, or read your sign-in from `~/.holmes`. Don't give your reading agent a terminal.
 - **Your sign-in** is stored in `~/.holmes/x-login.json`, readable only by your user account. To disconnect, delete that file and remove the app in X under **Settings > Security and account access > Apps and sessions**.
 - **Failed posts aren't retried.** If X doesn't confirm a post, Holmes says so and tells the agent to check before trying again.
 
 ## Run it somewhere else
 
-`src/server.ts` and `src/x.ts` use only web-standard APIs, so they also run in places like Cloudflare Workers. Implement the `Host` interface with your own storage and X sign-in, then pass it to `createServer`. `src/local.ts` is the version that uses your computer.
+`src/server.ts` and `src/x.ts` use only web-standard APIs, so they also run in places like Cloudflare Workers. Implement the `Host` interface with your own storage and X sign-in, then pass it to `createServer`. These TypeScript exports preserve the original `read` and `post` modes for web hosts. The additional `feed` mode runs in the native executable.
 
 ## Develop
 
 ```sh
-bun test
-bun run check
+blood check
+blood lint
+blood test
+blood build -o holmes
 ```
 
-The tests use a stand-in for X and never reach your account.
+To compare with the original implementation, install Bun 1.5, Python 3.10+ and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
+
+```sh
+bun install --frozen-lockfile
+bun run check
+bun test
+python3 tests/parity.py
+```
+
+The original local TypeScript implementation lives in `tests/reference`. The integration suite compares MCP messages and uses a temporary build with a local HTTPS server for X requests. It creates disposable homes and uses no real X account.
 
 ## License
 

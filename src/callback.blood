@@ -1,0 +1,68 @@
+namespace holmes
+
+priv fn field(query: str, name: str) -> str {
+    for pair in query.split("&") {
+        if pair.starts_with("$name=") {
+            let decoded = ""
+            std.enc.push_percent_decode_form(mut decoded, pair[name.len() + 1..]) ?? return ""
+            return decoded
+        }
+    }
+    ""
+}
+
+priv fn callback(request_text: str, state: str) -> Option<str> {
+    let parts = request_text.split(" ")
+    if parts.len() < 3 || parts[0] != "GET" || !parts[1].starts_with("/callback?") { return .None }
+    let query = parts[1][10..]
+    if field(query, "state") != state { return .None }
+    .Some(field(query, "code"))
+}
+
+priv fn readable(fd: std.os.Fd, deadline: u64) -> bool needs { std.sys.Clock, System } {
+    let now = std.sys.Clock.now()
+    if now >= deadline { return false }
+    System.ready(fd.borrow().raw_fd(), ((deadline - now) / 1000000 + 1).to_i32()) > 0
+}
+
+priv fn receive(fd: std.os.Fd, state: str, deadline: u64) -> Option<str>
+    needs { std.sys.Clock, std.sys.Net, System } {
+    let buf = std.bytes.Bytes.new()
+    while buf.len() < 16384 && readable(fd, deadline) {
+        if (std.sys.Net.recv_upto(fd, mut buf, 16384 - buf.len()) ?? 0) == 0 { break }
+        let raw = buf.to_str() ?? return .None
+        if !raw.contains("\r\n\r\n") { continue }
+        let result = callback(raw, state)
+        let status = if result.is_some() { "200 OK" } else { "404 Not Found" }
+        let text = if result.is_some() { "You can close this tab and go back to Holmes." } else { "Not found" }
+        std.sys.Net.send(fd, "HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: ${text.len()}\r\n\r\n$text") ?? ()
+        return result
+    }
+    .None
+}
+
+priv fn authorize(url: str, state: str) -> str
+    needs { std.sys.Clock, std.sys.Net, std.sys.Stdio, System } fails { Problem } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(4815), .{}) ??
+        fail problem("Can't listen on 127.0.0.1:4815. Is another login running?")
+    defer { std.sys.Net.close(move listener) ?? () }
+    std.sys.Stdio.write_out("Open this page and approve the connection:\n\n$url\n\n") ?? fail problem("Cannot show the sign-in link.")
+    let deadline = std.sys.Clock.now() + 300000000000
+    while readable(listener, deadline) {
+        let client = std.sys.Net.accept(listener) ?? fail problem("Could not accept the login callback.")
+        defer { std.sys.Net.close(move client) ?? () }
+        let reply = receive(client, state, std.num.min(deadline, std.sys.Clock.now() + 3000000000))
+        if reply is .Some(code) {
+            if code.is_empty() { fail problem("X did not approve the connection.") }
+            return code
+        }
+    }
+    fail problem("Nobody approved the connection within 5 minutes.")
+}
+
+test "ignore unrelated callbacks, distinguish a denial from a code" {
+    assert callback("GET /callback?state=bad&code=a HTTP/1.1", "ok").is_none()
+    assert callback("GET /other?state=ok&code=a HTTP/1.1", "ok").is_none()
+    assert callback("GET /callback?state=ok&error=denied HTTP/1.1", "ok") == .Some("")
+    assert callback("GET /callback?code=a%2B%3D&state=ok HTTP/1.1", "ok") == .Some("a+=")
+}

@@ -8,7 +8,7 @@ import {
 } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import type { Digest } from "./server.ts"
+import type { Digest } from "../../src/server.ts"
 
 /** Everything Holmes keeps lives in one folder on this computer. */
 export function defaultHome(): string {

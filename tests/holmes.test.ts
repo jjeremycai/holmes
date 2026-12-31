@@ -4,9 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"
-import { CALLBACK, login, xAccount } from "../src/auth.ts"
-import { latestDigests, saveDigest } from "../src/home.ts"
-import { localHost } from "../src/local.ts"
+import { CALLBACK, login, xAccount } from "./reference/auth.ts"
+import { latestDigests, saveDigest } from "./reference/home.ts"
+import { localHost } from "./reference/local.ts"
 import { createServer, type Mode } from "../src/server.ts"
 import { postId, type Fetch } from "../src/x.ts"
 
@@ -62,7 +62,7 @@ async function toolNames(mode: string) {
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [join(import.meta.dir, "../src/cli.ts"), mode],
+      args: [join(import.meta.dir, "./reference/cli.ts"), mode],
       env: { ...(process.env as Record<string, string>), HOLMES_HOME: home },
     })
   )

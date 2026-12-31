@@ -1,0 +1,159 @@
+namespace holmes
+
+priv const UNCERTAIN: str = "X did not confirm the post, so it may or may not be up. Check the account before trying again."
+priv const BAD_ID: str = "Give the post's x.com URL or numeric ID."
+
+// Match ECMAScript whitespace and the web adapter’s Unicode code point limits.
+priv fn whitespace(c: u32) -> bool {
+    (c >= 9 && c <= 13) || c == 32 || c == 160 || c == 0x1680 ||
+        (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 ||
+        c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff
+}
+
+priv fn clean(s: str) -> str {
+    let start: u64 = 0
+    let end: u64 = 0
+    let pos: u64 = 0
+    for c in s.chars() {
+        let width: u64 = if c < 128 { 1 } else if c < 2048 { 2 } else if c <= 65535 { 3 } else { 4 }
+        if !whitespace(c) {
+            if end == 0 { start = pos }
+            end = pos + width
+        }
+        pos += width
+    }
+    s[start..end].clone()
+}
+
+priv fn words(s: str, limit: u64) -> str fails { Problem } {
+    let text = clean(s)
+    let size: u64 = 0
+    for _ in text.chars() { size += 1 }
+    if size == 0 || size > limit { fail problem("Text must contain 1 to $limit characters.") }
+    text
+}
+
+priv fn numeric(s: str) -> bool {
+    if s.is_empty() || s.len() > 19 { return false }
+    for i in 0..s.len() {
+        if s.byte(i) < '0' || s.byte(i) > '9' { return false }
+    }
+    true
+}
+
+priv fn post_id(raw: str) -> str fails { Problem } {
+    let s = std.text.ascii_lower_str(clean(raw))
+    if numeric(s) { return s }
+    let invalid = problem(BAD_ID)
+    let prefix: u64 = if s.starts_with("https://") { 8 } else if s.starts_with("http://") { 7 } else { fail invalid }
+    let path = s.find_from("/", prefix) ?? fail invalid
+    match s[prefix..path] {
+        "x.com" | "twitter.com" | "www.x.com" | "www.twitter.com" | "mobile.x.com" | "mobile.twitter.com" => {}
+        _ => fail invalid
+    }
+    let stop = std.num.min(s.find("?") ?? s.len(), s.find("#") ?? s.len())
+    let parts = s[path..stop].clone().split("/")
+    if parts.len() >= 4 {
+        for i in 2..parts.len() - 1 {
+            if parts[i] == "status" && numeric(parts[i + 1]) { return parts[i + 1].clone() }
+        }
+    }
+    fail invalid
+}
+
+@derive(std.Json)
+priv struct Refusal { detail: Option<str> = .None, title: Option<str> = .None }
+
+priv fn checked(response: Response, posting: bool) -> str fails { Problem } {
+    let status = response.status
+    if status >= 200 && status < 300 { return response.body.clone() }
+    if posting && (status == 0 || status >= 500) { fail problem(UNCERTAIN) }
+    if status == 0 { fail problem("Could not reach X.") }
+    let refusal = std.json.decode<Refusal>(response.body) ?? Refusal {}
+    let reason = refusal.detail ?? (refusal.title ?? "no reason given")
+    fail problem("X answered $status: $reason")
+}
+
+@derive(std.Json)
+priv struct Posted { id: str }
+@derive(std.Json)
+priv struct PostResult { data: Posted }
+@derive(std.Json, Copy)
+priv struct Confirmation { bookmarked: bool }
+@derive(std.Json, Copy)
+priv struct BookmarkResult { data: Confirmation }
+@derive(std.Json)
+priv struct Reply { in_reply_to_tweet_id: str }
+@derive(std.Json)
+priv struct PostBody {
+    text: str
+    @std.Json(omit_empty: true)
+    reply: Option<Reply> = .None
+}
+@derive(std.Json)
+priv struct BookmarkBody { tweet_id: str }
+
+priv fn post(token: str, text: str, target: str) -> str needs { System } fails { Problem } {
+    let payload = PostBody { text: text.clone() }
+    if !target.is_empty() {
+        payload.reply = .Some(Reply { in_reply_to_tweet_id: post_id(target)? })
+    }
+    let result = checked(request("/tweets", token, std.json.encode(payload)), true)?
+    let answer = std.json.decode<PostResult>(result) ?? fail problem(UNCERTAIN)
+    if !numeric(answer.data.id) { fail problem(UNCERTAIN) }
+    "Posted: https://x.com/i/web/status/${answer.data.id}"
+}
+
+priv fn bookmark(token: str, user: str, target: str) -> str needs { System } fails { Problem } {
+    let id = post_id(target)?
+    let payload = std.json.encode(BookmarkBody { tweet_id: id.clone() })
+    let result = checked(request("/users/$user/bookmarks", token, payload), false)?
+    let err = problem("X did not confirm the bookmark.")
+    let answer = std.json.decode<BookmarkResult>(result) ?? fail err
+    if !answer.data.bookmarked { fail err }
+    "Bookmarked: https://x.com/i/web/status/$id"
+}
+
+@derive(std.Json)
+priv struct User { id: str, username: str }
+@derive(std.Json)
+priv struct Includes { users: Vec<User> = [] }
+@derive(std.Json)
+priv struct Tweet { id: str, text: str, author_id: str = "" }
+@derive(std.Json)
+priv struct Page { data: Vec<Tweet> = [], includes: Includes = Includes {} }
+@derive(std.Json)
+priv struct Bookmark { url: str, author: str, text: str }
+
+priv fn bookmarks_json(body: str) -> str fails { Problem } {
+    let page = std.json.decode<Page>(body) ?? fail problem("X returned unreadable bookmarks.")
+    let items: Vec<Bookmark> = []
+    for tweet in page.data {
+        let author = "unknown"
+        for person in page.includes.users {
+            if tweet.author_id == person.id { author = person.username.clone() }
+        }
+        items.push(Bookmark {
+            url: "https://x.com/i/web/status/${tweet.id}", author: move author, text: tweet.text.clone()
+        })
+    }
+    std.json.format_pretty(std.json.encode(items)) ?? fail problem("Cannot format bookmarks.")
+}
+
+test "links, mobile and large IDs" {
+    assert post_id(" 123 ")? == "123"
+    assert post_id("https://x.com/a/status/123?s=20")? == "123"
+    assert post_id("http://MOBILE.Twitter.com/a/status/123/photo/1")? == "123"
+    assert post_id("https://www.x.com/i/web/status/1234567890123456789")? == "1234567890123456789"
+    for bad in ["12a", "https://x.com.evil.test/a/status/123", "https://x.com/a", "https://x.com/a?x=/status/7", "12345678901234567890"] {
+        assert (try post_id(bad)).is_err()
+    }
+}
+
+test "JS text limits and X results" {
+    assert words("　🙂 ", 1)? == "🙂"
+    assert (try words("🙂🙂", 1)).is_err()
+    assert std.json.encode(PostBody { text: "hi" }) == r#"{"text":"hi"}"#
+    assert bookmarks_json("{}")? == "[]"
+    assert bookmarks_json(r#"{"data":[{"id":"42","text":"Hello","metrics":0}]}"#)?.contains("unknown")
+}

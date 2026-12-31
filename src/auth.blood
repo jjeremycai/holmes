@@ -1,0 +1,154 @@
+namespace holmes
+
+priv const CALLBACK: str = "http://127.0.0.1:4815/callback"
+priv const READ_SCOPES: str = "tweet.read users.read bookmark.read offline.access"
+priv const SCOPES: str = "tweet.read users.read bookmark.read bookmark.write tweet.write offline.access"
+priv const DISCONNECTED: str = "X is not connected. Run: holmes login CLIENT_ID"
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Login {
+    client_id: str
+    user_id: str
+    username: str
+    access_token: str
+    refresh_token: str
+    expires_at: i64
+}
+
+@derive(std.Json)
+priv struct Tokens {
+    access_token: str = ""
+    refresh_token: str = ""
+    expires_in: i64 = 7200
+    error_description: str = ""
+}
+
+@derive(std.Json)
+priv struct Profile { data: User }
+
+priv fn form(value: str) -> str {
+    let encoded = ""
+    std.enc.push_percent(mut encoded, value, .Form)
+    encoded
+}
+
+priv fn now_ms() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1000000
+}
+
+priv fn tokens(body: str) -> Tokens needs { System } fails { Problem } {
+    let response = request("/oauth2/token", "", body)
+    let status = response.status
+    let t = std.json.decode<Tokens>(response.body) ?? Tokens {}
+    if status == 0 { fail problem("Could not reach X to sign in.") }
+    if status < 200 || status >= 300 || t.access_token.is_empty() || t.refresh_token.is_empty() ||
+        t.expires_in < 0 || t.expires_in > 3153600000 {
+        let detail = if t.error_description.is_empty() { "" } else { ": ${t.error_description}" }
+        fail problem("X refused the sign-in ($status$detail). Run holmes login again if this repeats.")
+    }
+    t
+}
+
+priv fn read_login(home: str) -> Login needs { std.sys.Fs } fails { Problem } {
+    let body = optional_file(std.path.join(home, "x-login.json"), "")?
+    if body.is_empty() { fail problem(DISCONNECTED) }
+    let err = problem("Invalid sign-in. Run: holmes login CLIENT_ID")
+    let login = std.json.decode<Login>(body) ?? fail err
+    if !numeric(login.user_id) || login.access_token.is_empty() || login.refresh_token.is_empty() ||
+        login.client_id.is_empty() { fail err }
+    login
+}
+
+priv fn unlock(path: str) needs { System } {
+    // rmdir can only remove an empty lock directory.
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(path) ?? return
+        let _ = System.rmdir(name)
+    }
+}
+
+// The OS lock serializes stale-lock recovery among native clients. Keep the
+// original directory lock so that a Bun agent can safely overlap an upgrade.
+priv fn lock_login(fd: std.os.Fd, path: str)
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    let deadline = std.sys.Clock.now() + 60000000000
+    let err = problem("Cannot lock the X sign-in.")
+    let held = false
+    while std.sys.Clock.now() < deadline {
+        if !held {
+            match try std.sys.Fs.lock(fd, .ExclusiveNonBlocking) {
+                .Ok(_) => { held = true }
+                .Err(reason) => if reason.kind != .WouldBlock { fail err }
+            }
+        }
+        if held {
+            match try std.sys.Fs.create_dir_mode(path, 0o700) {
+                .Ok(_) => return
+                .Err(reason) => if reason.kind != .Exists { fail err }
+            }
+            if (try std.sys.Fs.stat(path)) is .Ok(info) {
+                if info.kind != .Dir { fail err }
+                if info.modified.ns < std.sys.Clock.wall().ns - 30000000000 { unlock(path) }
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    fail problem("Another Holmes process is still signing in to X.")
+}
+
+// A refresh token is single-use. Re-read the file after acquiring both locks.
+priv fn store_account(home: str, move replacement: Option<Login>) -> Login
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    ensure_home(home)?
+    let dir = std.sys.Fs.open(home, .ReadNonBlockNoFollow) ?? fail problem("Cannot open Holmes storage.")
+    defer { std.sys.Fs.close(move dir) ?? () }
+    let lock = std.path.join(home, "x-login.lock")
+    lock_login(dir, lock)?
+    defer { unlock(lock) }
+    let current = match move replacement {
+        .Some(value) => value
+        .None => {
+            let saved = read_login(home)?
+            if saved.expires_at > now_ms() + 60000 { return saved }
+            let t = tokens("grant_type=refresh_token&refresh_token=${form(saved.refresh_token)}&client_id=${form(saved.client_id)}")?
+            saved.access_token = t.access_token.clone()
+            saved.refresh_token = t.refresh_token.clone()
+            saved.expires_at = now_ms() + t.expires_in * 1000
+            saved
+        }
+    }
+    write_login(std.path.join(home, "x-login.json"), std.json.encode(current))?
+    current
+}
+
+priv fn account(home: str) -> Login needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    let saved = read_login(home)?
+    if saved.expires_at > now_ms() + 60000 { return saved }
+    store_account(home, .None)?
+}
+
+priv fn login(home: str, client: str, read_only: bool) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Random, std.sys.Stdio, System } fails { Problem } {
+    let err = problem("Could not start a secure X sign-in.")
+    let state = std.enc.base64_str(std.sys.Random.bytes(24) ?? fail err, .UrlNoPad)
+    let verifier = std.enc.base64_str(std.sys.Random.bytes(48) ?? fail err, .UrlNoPad)
+    let digest = [0u8; 32]
+    if System.sha256(verifier, mut digest) != 1 { fail err }
+    let challenge = std.enc.base64_str(digest, .UrlNoPad)
+    let scopes = if read_only { READ_SCOPES } else { SCOPES }
+    let args = "response_type=code&client_id=${form(client)}&redirect_uri=${form(CALLBACK)}&scope=${form(scopes)}"
+    let url = "https://x.com/i/oauth2/authorize?$args&state=$state&code_challenge=$challenge&code_challenge_method=S256"
+    let code = authorize(url, state)?
+    let body = "grant_type=authorization_code&code=${form(code)}&redirect_uri=${form(CALLBACK)}&code_verifier=$verifier&client_id=${form(client)}"
+    let t = tokens(body)?
+    let expiry = now_ms() + t.expires_in * 1000
+    let me = checked(request("/users/me", t.access_token, ""), false)?
+    let profile = std.json.decode<Profile>(me) ?? fail problem("X did not return an account.")
+    if !numeric(profile.data.id) || profile.data.username.is_empty() { fail problem("Invalid X account.") }
+    let _ = store_account(home, .Some(Login {
+        client_id: client.clone(), username: profile.data.username.clone(), user_id: profile.data.id.clone(),
+        access_token: t.access_token.clone(), refresh_token: t.refresh_token.clone(), expires_at: expiry
+    }))?
+    profile.data.username.clone()
+}
