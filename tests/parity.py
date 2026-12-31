@@ -186,7 +186,10 @@ class Parity(unittest.TestCase):
 
     def test_local_settings(self):
         request = self.settings()
-        self.assertIn(b"X connections", request("/"))
+        page = request("/")
+        self.assertIn(b"X connections", page)
+        logo = base64.b64encode((ROOT / "assets/holmes.webp").read_bytes())
+        self.assertTrue(b"data:image/webp;base64," + logo in page, "Run python3 assets/embed.py")
         self.assertEqual(request(), {"configured": False, "signedIn": False,
             "routes": {"feed": "browser", "bookmarks": "api", "posting": "api"}})
         change = "/routes/api/browser/api"

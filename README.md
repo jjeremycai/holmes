@@ -1,4 +1,4 @@
-# Holmes
+# ![Holmes](assets/holmes.webp)
 
 Use X through your agents. You get a digest instead of a feed, and you post without seeing how it did.
 
