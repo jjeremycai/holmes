@@ -11,17 +11,17 @@ priv const PAGE: str = r##"<!doctype html>
 :root{color-scheme:dark;--bg:#000;--ink:#fafafa;--muted:#b1b1b1;--red:#fc0200;--line:#303030}
 *{box-sizing:border-box}
 body{margin:auto;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;width:min(720px,92%);background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-header,footer,.task,.pair,.device,.notice{display:flex;align-items:center}
-header,footer{justify-content:space-between;gap:14px}
-header{padding:22px 0;border-bottom:1px solid var(--line)}
+footer,.task,.pair,.device,.notice{display:flex;align-items:center}
+footer{justify-content:space-between;gap:14px}
+header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:22px 0;border-bottom:1px solid var(--line)}
 /* Two windows onto the same 2172 x 724 artwork used in the README. */
 .art{display:block;overflow:hidden;height:auto;stroke:none}
-.wordmark{width:min(130px,45vw);margin-left:-3px}
+.wordmark{width:min(130px,40vw)}
 .hand{width:min(138px,38vw);margin:auto auto 0}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.device{gap:9px;font-size:14px;color:var(--muted)}
+.device{grid-column:3;justify-self:end;gap:9px;font-size:14px;color:var(--muted)}
 .device svg{width:17px}
-h1{margin:0}
+h1{grid-column:2;margin:0}
 section{padding:24px 0;scroll-margin-top:8px}
 section+section{border-top:1px solid var(--line)}
 #connections{scroll-margin-top:120px}
@@ -95,7 +95,8 @@ pre{white-space:pre-wrap;max-height:235px;overflow:auto;background:#111;padding:
  footer{flex-wrap:wrap;gap:8px}output{order:3;width:100%;text-align:right}
  button{font-size:14px;padding:12px}.notice{padding:13px 10px}
 }
-@media(max-width:390px){header{flex-wrap:wrap;gap:3px}.device{font-size:10px}.device svg{width:13px}}
+@media(max-width:390px){.device{font-size:10px}.device svg{width:13px}}
+@media(max-width:320px){.device{display:none}}
 </style>
 </head>
 <body>
