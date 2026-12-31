@@ -99,7 +99,7 @@ For **browser reads**, give your signed-in agent only `read` and schedule [the o
 
 ### 5. Deliver the digest
 
-Open **Delivery** in `./holmes settings` to select email, Telegram, Slack or SMS and enter your destinations. The [channel service](channels/README.md) runs separately with Bun. It sends plain-text email through Resend and handles two-way chat through Vercel’s Chat SDK. Supply credentials to the sender privately. Saving choices sends nothing.
+Open **Digest delivery** in `./holmes settings` to choose email, Telegram, Slack, Twilio SMS, Photon or Linq. Each enabled service gets its own copy. The [channel service](channels/README.md) runs separately with Bun. It sends plain-text email through Resend and handles two-way chat through Vercel’s Chat SDK. Supply credentials to the sender privately. Saving choices sends nothing.
 
 Run `bun src/cli.ts preview` from `channels/` to check the latest saved digest. Delivery and chat replies each need their own command. Existing hosted email routines run independently.
 

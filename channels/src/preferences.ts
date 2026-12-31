@@ -9,6 +9,8 @@ const targets = {
   telegram: { chat: "HOLMES_TELEGRAM_CHAT_ID" },
   slack: { room: "HOLMES_SLACK_CHANNEL_ID", user: "HOLMES_SLACK_USER_ID" },
   sms: { phone: "HOLMES_SMS_TO" },
+  photon: { photonUser: "HOLMES_PHOTON_USER_ID" },
+  linq: { linqPhone: "HOLMES_LINQ_TO" },
 } as const
 
 // An explicit environment is a complete deployment. Never mix its private
@@ -28,6 +30,8 @@ export async function deliveryEnv(home: string, env: Env): Promise<Env> {
     const names: Channel[] = []
     const result = { ...env }
     for (const name of Object.keys(targets) as Channel[]) {
+      // Pre-existing settings have neither of the new providers enabled.
+      if ((name === "photon" || name === "linq") && !Object.hasOwn(config, name)) continue
       if (typeof config[name] !== "boolean") throw new Error("Invalid delivery settings")
       if (!config[name]) continue
       names.push(name)

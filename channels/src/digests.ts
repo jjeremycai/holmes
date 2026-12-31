@@ -4,7 +4,7 @@ import { open, readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { createHash } from "node:crypto"
 
-export type Channel = "telegram" | "slack" | "sms" | "email"
+export type Channel = "telegram" | "slack" | "sms" | "photon" | "linq" | "email"
 export type Digest = { id: string; body: string }
 
 export function fingerprint(...parts: string[]) {
@@ -56,6 +56,10 @@ export async function latest(
   }
 }
 
+export function isPhone(channel: Channel) {
+  return channel === "sms" || channel === "photon" || channel === "linq"
+}
+
 // Keep the original Markdown links readable in plain-text clients. Prevent
 // untrusted quoted posts from turning into Slack user or broadcast mentions.
 export function pages(digest: Digest, channel: Channel) {
@@ -68,7 +72,7 @@ export function pages(digest: Digest, channel: Channel) {
       .replaceAll(">", "&gt;")
       .replace(/@(channel|everyone|here)\b/gi, "@\u200b$1")
   }
-  const limit = channel === "sms" ? 520 : channel === "telegram" ? 3800 : 3650
+  const limit = isPhone(channel) ? 520 : channel === "telegram" ? 3800 : 3650
   const pieces: string[] = []
   while (text.length > limit) {
     let end = text.lastIndexOf("\n", limit)
@@ -81,7 +85,7 @@ export function pages(digest: Digest, channel: Channel) {
   if (text) pieces.push(text)
   return pieces.map((body, i) => {
     const number = pieces.length > 1 ? ` (${i + 1}/${pieces.length})` : ""
-    const hint = channel === "sms" && i < pieces.length - 1 ? "\nReply MORE for the next part." : ""
+    const hint = isPhone(channel) && i < pieces.length - 1 ? "\nReply MORE for the next part." : ""
     return `Holmes · ${digest.id.slice(0, 10)} ${digest.id.slice(11, 13)}:${digest.id.slice(13, 15)}${number}\n\n${body}${hint}`
   })
 }

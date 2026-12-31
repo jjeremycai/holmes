@@ -170,6 +170,7 @@ pre{white-space:pre-wrap;max-height:235px;overflow:auto;background:#111;padding:
 </section>
 <section id="delivery">
 <h2>Digest delivery</h2>
+<p>Each enabled service gets a copy. Twilio, Photon and Linq send the first part. Reply MORE for the next one.</p>
 <p id="override" hidden>This process has <code>HOLMES_CHANNELS</code> set. Unset it in the sender to use these choices.</p>
 <form id="deliveryForm" aria-label="Digest delivery">
 <fieldset disabled>
@@ -242,8 +243,12 @@ const connectors = [
     [['chat','Private chat ID','text','123456789']]],
   ['slack','Slack','Invite the bot to a private channel or DM. Set SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET. Subscribe to messages at /webhooks/slack. Everyone in the conversation can read the digest.',
     [['room','Channel or DM ID','text','D0123456789'],['user','User ID allowed to reply','text','U0123456789']]],
-  ['sms','SMS','Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER and TWILIO_WEBHOOK_URL. Point incoming messages to /webhooks/sms. Reply MORE for later parts. Carrier charges may apply.',
-    [['phone','Recipient phone number','tel','+12025550100']]]
+  ['sms','Twilio SMS','Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER and TWILIO_WEBHOOK_URL. Point incoming messages to /webhooks/sms. Carrier charges may apply.',
+    [['phone','Twilio recipient number','tel','+12025550100']]],
+  ['photon','Photon','Use the recipient’s Photon user ID. Set PHOTON_PROJECT_ID, PHOTON_AGENT_USER_ID, PHOTON_API_KEY and PHOTON_WEBHOOK_SECRET. Subscribe to message.received at /webhooks/photon.',
+    [['photonUser','Photon recipient user ID','text','pho_usr_…']]],
+  ['linq','Linq','Linq selects the sending line. Set LINQ_API_KEY and LINQ_WEBHOOK_SECRET. Subscribe to message.received at /webhooks/linq.',
+    [['linqPhone','Linq recipient number','tel','+12025550100']]]
 ]
 function makeNode(parent, tag, text, cls) {
   const node = document.createElement(tag)

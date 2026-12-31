@@ -234,9 +234,15 @@ class Parity(unittest.TestCase):
         self.assertFalse(any(initial["choices"].values()))
         choices = dict(email=True, address="me@example.com", slack=True, room="D42", user="U42",
                        telegram=True, chat="42", sms=True, phone="+12025550101")
-        for key in ("address", "room", "user", "chat", "phone"):
-            request("/delivery", "POST", expected=400, data={**choices, key: "bad"})
+        request("/delivery", "POST", expected=400, data={**choices, "phone": "bad"})
         self.assertFalse((self.home / "delivery.json").exists())
+        (self.home / "delivery.json").write_text(json.dumps(choices))
+        legacy = request("/delivery")["choices"]
+        self.assertEqual(legacy, dict(choices, photon=False, photonUser="", linq=False, linqPhone=""))
+        choices.update(photon=True, photonUser="pho_usr_reader", linq=True, linqPhone="+12025550102")
+        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone"):
+            request("/delivery", "POST", expected=400, data={**choices, key: "bad"})
+        self.assertEqual(request("/delivery")["choices"], legacy)
         result = request("/delivery", "POST", data=choices)
         self.assertEqual(result["choices"], choices)
         self.assertEqual(request("/delivery"), result)
@@ -244,7 +250,7 @@ class Parity(unittest.TestCase):
         self.client().call("digest_save", text="Sample digest")
         preview = subprocess.run(["bun", "--no-env-file", "channels/src/cli.ts", "preview"],
             cwd=ROOT, env=env(self.home), capture_output=True, check=True, text=True)
-        self.assertEqual(set(json.loads(preview.stdout)), {"email", "telegram", "slack", "sms"})
+        self.assertEqual(set(json.loads(preview.stdout)), {"email", "telegram", "slack", "sms", "photon", "linq"})
         self.assertEqual(json.loads(preview.stdout)["email"], ["Sample digest"])
         self.assertEqual(self.server.calls, [])
 

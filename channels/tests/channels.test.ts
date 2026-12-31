@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises"
 import { createHmac } from "node:crypto"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
+import { Webhook } from "standardwebhooks"
 import { signTwilioRequest } from "@chat-adapter/twilio/webhook"
 import { channels, route } from "../src/adapters.ts"
 import { latest, pages, Store, type Channel } from "../src/digests.ts"
@@ -23,6 +24,17 @@ const config = {
   TWILIO_PHONE_NUMBER: "+12025550100",
   TWILIO_WEBHOOK_URL: "https://example.org/webhooks/sms",
   HOLMES_SMS_TO: "+12025550101",
+}
+const secret = "whsec_" + Buffer.alloc(32, 7).toString("base64")
+const mobile = {
+  PHOTON_PROJECT_ID: "pho_prj_test",
+  PHOTON_AGENT_USER_ID: "pho_usr_agent",
+  PHOTON_API_KEY: "fixture",
+  PHOTON_WEBHOOK_SECRET: secret,
+  HOLMES_PHOTON_USER_ID: "pho_usr_reader",
+  LINQ_API_KEY: "fixture",
+  LINQ_WEBHOOK_SECRET: secret,
+  HOLMES_LINQ_TO: "+12025550102",
 }
 const sample = { id: "2026-12-31-080000", body: "News from the kiln ☀️" }
 let home: string, mock: ReturnType<typeof Bun.serve>, service: Service, url: string
@@ -55,6 +67,21 @@ beforeEach(async () => {
         return Response.json({ ok: true, user_id: "U999", bot_id: "B999", user: "holmes" })
       if (path.endsWith("/users.info"))
         return Response.json({ ok: true, user: { id: "U42", name: "person", is_bot: false } })
+      if (path === "/v1/projects/pho_prj_test/users/pho_usr_reader")
+        return Response.json({ id: mobile.HOLMES_PHOTON_USER_ID, platform: "imessage", kind: "contact" })
+      if (path === "/v1/projects/pho_prj_test/spaces") {
+        if (fields.participantIds?.join(",") !== "pho_usr_agent,pho_usr_reader")
+          return new Response("Wrong participants", { status: 400 })
+        return Response.json({ id: "pho_spc_42", kind: "direct" })
+      }
+      if (path === "/v1/projects/pho_prj_test/messages") {
+        sent.push({ path, fields: { from: fields.senderId, to: fields.spaceId, text: fields.content.text } })
+        return Response.json({ id: "pho_msg_" + ++n }, { status: 202 })
+      }
+      if (path === "/v3/messages" || path === "/v3/chats/chat42/messages") {
+        sent.push({ path, fields: { to: fields.to, text: fields.message.parts[0].value } })
+        return Response.json({ chat_id: "chat42", message: { id: "msg_" + ++n } })
+      }
       sent.push({ path, fields })
       if (path === "/emails") {
         if (!req.headers.get("idempotency-key") || req.headers.get("authorization") !== "Bearer fixture")
@@ -300,4 +327,99 @@ test("invalid recipients and incomplete email responses fail closed", async () =
   service = new Service(home, [route("email", env, url), route("telegram", config, url)])
   expect((await service.deliver(sample)).map((result) => result.status)).toEqual(["uncertain", "accepted"])
   expect((await service.deliver(sample))[0]?.status).toBe("already attempted")
+})
+
+async function mobileReply(
+  channel: "photon" | "linq", text: string,
+  { id = ++n, signed = true, group = false, owner = true, agent = true } = {},
+) {
+  const now = new Date()
+  const eventId = "evt_" + id
+  const body = JSON.stringify(channel === "photon" ? {
+    id: eventId, type: "message.received",
+    data: { object: {
+      id: "pho_msg_" + id, status: "received",
+      space: { id: "pho_spc_42", kind: group ? "group" : "direct" },
+      sentBy: { kind: "contact", id: owner ? mobile.HOLMES_PHOTON_USER_ID : "pho_usr_other" },
+      receivedBy: { kind: "agent", id: agent ? mobile.PHOTON_AGENT_USER_ID : "pho_usr_other" },
+      content: { type: "text", text }, timestamps: { receivedAt: now }, createdAt: now,
+    } },
+  } : {
+    event_type: "message.received",
+    data: {
+      id: "msg_" + id, direction: "inbound", chat: { id: "chat42", is_group: group },
+      sender_handle: { id: "handle", handle: owner ? mobile.HOLMES_LINQ_TO : "+12025550199", is_me: false },
+      parts: [{ type: "text", value: text }], sent_at: now,
+    },
+  })
+  const headers = {
+    "content-type": "application/json",
+    "webhook-id": eventId,
+    "webhook-timestamp": String(Math.floor(now.getTime() / 1000)),
+    "webhook-signature": signed ? new Webhook(secret).sign(eventId, now, body) : "bad",
+  }
+  const response = await service.webhook(
+    new Request(url + "/webhooks/" + channel, { method: "POST", headers, body }),
+  )
+  await service.drain()
+  return response.status
+}
+
+for (const channel of ["photon", "linq"] as const) {
+  test(channel + " sends to the saved recipient and pages only on request", async () => {
+    const news = { ...sample, body: "first ".repeat(100) + "last" }
+    await writeFile(join(home, "digests", sample.id + ".md"), news.body + "\n")
+    await service.close()
+    service = new Service(home, [route(channel, mobile, url)])
+    expect((await service.deliver(news))[0]?.status).toBe("accepted")
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.fields.text).toContain("MORE")
+    if (channel === "photon")
+      expect(sent[0]?.fields).toMatchObject({ from: mobile.PHOTON_AGENT_USER_ID, to: "pho_spc_42" })
+    else expect(sent[0]?.fields.to).toEqual([mobile.HOLMES_LINQ_TO])
+    await service.start()
+    await mobileReply(channel, "more")
+    expect(sent[1]?.fields.text).toContain("last")
+    if (channel === "linq") expect(sent[1]?.path).toBe("/v3/chats/chat42/messages")
+  })
+
+  test(channel + " permits signed owner DMs only, deduplicates and stores notes", async () => {
+    await service.close()
+    service = new Service(home, [route(channel, mobile, url)])
+    await service.start()
+    expect(await mobileReply(channel, "latest", { signed: false })).toBe(401)
+    await mobileReply(channel, "latest", { owner: false })
+    await mobileReply(channel, "latest", { group: true })
+    if (channel === "photon") await mobileReply(channel, "latest", { agent: false })
+    expect(sent).toHaveLength(0)
+    const id = ++n
+    expect(await mobileReply(channel, "latest", { id })).toBe(200)
+    await mobileReply(channel, "latest", { id })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.fields.text).toContain(sample.body)
+    await mobileReply(channel, "Private feedback")
+    const store = new Store(home)
+    expect(store.recent(true)).toMatchObject([{ channel, note: "Private feedback", digest: sample.id }])
+    store.close()
+    await mobileReply(channel, "pause")
+    expect((await service.deliver(sample))[0]?.status).toBe("paused")
+    await mobileReply(channel, "resume")
+    expect((await service.deliver(sample))[0]?.status).toBe("accepted")
+  })
+}
+
+test("mobile destinations come from settings and fail closed on invalid recipients", async () => {
+  const settings = {
+    email: false, slack: false, sms: false, telegram: false,
+    photon: true, photonUser: mobile.HOLMES_PHOTON_USER_ID, linq: true, linqPhone: mobile.HOLMES_LINQ_TO,
+  }
+  await writeFile(join(home, "delivery.json"), JSON.stringify(settings))
+  const env = await deliveryEnv(home, {})
+  expect(channels(env)).toEqual(["photon", "linq"])
+  expect(env.HOLMES_PHOTON_USER_ID).toBe(settings.photonUser)
+  expect(env.HOLMES_LINQ_TO).toBe(settings.linqPhone)
+  expect(() => route("linq", { ...mobile, HOLMES_LINQ_TO: "123" }, url)).toThrow()
+  expect(() => route("photon", { ...mobile, HOLMES_PHOTON_USER_ID: mobile.PHOTON_AGENT_USER_ID }, url)).toThrow()
+  expect(() => route("photon", { ...mobile, PHOTON_WEBHOOK_SECRET: "" }, url)).toThrow()
+  expect(() => route("linq", { ...mobile, LINQ_WEBHOOK_SECRET: "" }, url)).toThrow()
 })

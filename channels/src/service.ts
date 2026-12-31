@@ -1,7 +1,7 @@
 import { Chat, type Adapter, type Message, type Thread } from "chat"
 import { createMemoryState } from "@chat-adapter/state-memory"
 import type { Route, Outbound } from "./adapters.ts"
-import { fingerprint, latest, pages, Store, type Digest } from "./digests.ts"
+import { fingerprint, isPhone, latest, pages, Store, type Digest } from "./digests.ts"
 
 const help =
   "Holmes commands: LATEST, PAUSE, RESUME, HELP. Reply with feedback to save a private note."
@@ -81,13 +81,12 @@ export class Service {
 
   private async sendParts(route: Route, digest: Digest, thread?: string, start = 0) {
     const parts = pages(digest, route.channel)
-    const sms = route.channel === "sms"
     if (!parts[start]) return route.send("No more parts.", thread)
     for (let i = start; i < parts.length; i++) {
       if (i !== start) await Bun.sleep(1100)
       await route.send(parts[i]!, thread)
       this.store.progress(route.target, digest.id, i + 1)
-      if (sms) break
+      if (isPhone(route.channel)) break
     }
   }
 
@@ -149,8 +148,8 @@ export class Service {
           command === "pause" ? "Digest delivery paused." : "Digest delivery resumed.",
           thread,
         )
-      } else if (command === "help" || (command === "more" && channel !== "sms")) {
-        await route.send(help + (channel === "sms" ? " Use MORE for the next part." : ""), thread)
+      } else if (command === "help" || (command === "more" && !isPhone(channel))) {
+        await route.send(help + (isPhone(channel) ? " Use MORE for the next part." : ""), thread)
       } else {
         const digest = await latest(this.home, this.dir)
         if (!digest) await route.send("No digests yet.", thread)

@@ -1,6 +1,8 @@
 import { createSlackAdapter } from "@chat-adapter/slack"
 import { createTelegramAdapter } from "@chat-adapter/telegram"
 import { createTwilioAdapter } from "@chat-adapter/twilio"
+import { createLinqAdapter } from "@linqapp/chat-sdk-adapter"
+import { createPhotonAdapter } from "@photon-ai/chat-adapter"
 import { ConsoleLogger, type Adapter, type Message } from "chat"
 import { fingerprint, type Channel } from "./digests.ts"
 
@@ -20,8 +22,8 @@ const logger = new ConsoleLogger("silent")
 const phone = /^\+[1-9]\d{7,14}$/
 export function channels(env: Env): Channel[] {
   const names = [...new Set(env.HOLMES_CHANNELS?.split(",").map((s) => s.trim()) ?? [])]
-  if (!names.length || !names.every((n) => n === "telegram" || n === "sms" || n === "slack" || n === "email")) {
-    throw new Error("Set HOLMES_CHANNELS to email, telegram, sms or slack, separated by commas.")
+  if (!names.length || !names.every((n) => ["telegram", "sms", "slack", "email", "photon", "linq"].includes(n))) {
+    throw new Error("Set HOLMES_CHANNELS to email, telegram, sms, slack, photon or linq, separated by commas.")
   }
   return names as Channel[]
 }
@@ -69,24 +71,25 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
   const chatChannel = channel
   function bind(
     adapter: Adapter,
-    thread: string,
+    account: string,
     owner: string,
-    matches: (id: string) => boolean,
+    matches: (id: string, message: Message) => boolean,
+    open = async () => account,
+    sender = (message: Message) => message.author.userId,
   ): Route {
     return {
       channel: chatChannel,
       adapter,
-      target: fingerprint(channel, thread, owner),
+      target: fingerprint(channel, account, owner),
       accepts(id, message) {
         return (
           !message.author.isMe &&
           message.author.isBot !== true &&
-          message.author.userId === owner &&
-          matches(id)
+          sender(message) === owner && matches(id, message)
         )
       },
       async send(text, replyThread) {
-        const result = await adapter.postMessage(replyThread ?? thread, { raw: text })
+        const result = await adapter.postMessage(replyThread ?? (await open()), { raw: text })
         if (!result.id) throw new Error("Provider did not confirm acceptance")
       },
     }
@@ -126,6 +129,60 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
       adapter.encodeThreadId({ channel: dest, threadTs: "" }),
       user,
       (id) => adapter.decodeThreadId(id).channel === dest,
+    )
+  }
+  if (channel === "photon") {
+    const userId = /^pho_usr_[A-Za-z0-9_-]{1,120}$/
+    const projectId = required("PHOTON_PROJECT_ID", /^pho_prj_[A-Za-z0-9_-]+$/)
+    const agentUserId = required("PHOTON_AGENT_USER_ID", userId)
+    const owner = required("HOLMES_PHOTON_USER_ID", userId)
+    if (owner === agentUserId) throw new Error("Missing or invalid HOLMES_PHOTON_USER_ID")
+    const adapter = createPhotonAdapter({
+      projectId,
+      agentUserId,
+      apiKey: required("PHOTON_API_KEY"),
+      webhookSecret: required("PHOTON_WEBHOOK_SECRET", /^whsec_[A-Za-z0-9+/]+={0,2}$/),
+      baseUrl: loopback ?? "https://api.photon.codes",
+      logger,
+    })
+    const direct = (id: string) =>
+      adapter.isDM(id) && adapter.decodeThreadId(id).agentUserId === agentUserId
+    return bind(
+      adapter,
+      projectId + ":" + agentUserId,
+      owner,
+      direct,
+      async () => {
+        const thread = await adapter.openDM(owner)
+        if (!direct(thread)) throw new Error("Expected a direct Photon space")
+        return thread
+      },
+    )
+  }
+  if (channel === "linq") {
+    const owner = required("HOLMES_LINQ_TO", phone)
+    const adapter = createLinqAdapter({
+      apiKey: required("LINQ_API_KEY"),
+      signingSecret: required("LINQ_WEBHOOK_SECRET"),
+      baseURL: loopback ?? "https://api.linqapp.com/api/partner",
+    })
+    // Linq's author ID is opaque. Authorize the signed sending handle instead.
+    type Inbound = {
+      direction?: string
+      chat?: { is_group?: boolean, id?: string }
+      sender_handle?: { handle?: string }
+    }
+    return bind(
+      adapter,
+      "direct",
+      owner,
+      (id, msg) => {
+        const raw = msg.raw as Inbound
+        return raw.direction === "inbound" && raw.chat?.is_group === false &&
+          raw.chat.id === adapter.decodeThreadId(id).chatId && adapter.isDM(id)
+      },
+      () => adapter.openDM(owner),
+      (msg) => (msg.raw as Inbound).sender_handle?.handle ?? "",
     )
   }
   const sender = required("TWILIO_PHONE_NUMBER", phone)
