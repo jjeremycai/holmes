@@ -46,7 +46,7 @@ async function main() {
     try {
       const results = await service.deliver(digest)
       console.log(JSON.stringify(results))
-      if (results.some((r) => r.status === "uncertain")) process.exitCode = 1
+      if (results.some((r) => r.status === "uncertain" || r.status === "refused")) process.exitCode = 1
     } finally {
       await service.close()
     }

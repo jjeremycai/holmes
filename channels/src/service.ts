@@ -1,7 +1,8 @@
 import { Chat, type Adapter, type Message, type Thread } from "chat"
 import { createMemoryState } from "@chat-adapter/state-memory"
-import type { Route, Outbound } from "./adapters.ts"
-import { fingerprint, isPhone, latest, pages, Store, type Digest } from "./digests.ts"
+import { Refused, type Route, type Outbound } from "./adapters.ts"
+import { digestEmail } from "./email.ts"
+import { AGENT, fingerprint, isPhone, latest, pages, Store, type Channel, type Digest } from "./digests.ts"
 
 const help =
   "Holmes commands: LATEST, PAUSE, RESUME, HELP. Reply with feedback to save a private note."
@@ -92,20 +93,29 @@ export class Service {
 
   // Reserve before sending. A network failure can occur after the provider
   // took the message. A second run must never blindly replay it.
-  async deliver(digest: Digest) {
+  // One the provider refused was not sent, so an explicit send may try it again.
+  async deliver(digest: Digest, again = true): Promise<{ channel: Channel; status: string; reason?: string }[]> {
     return Promise.all(
       this.destinations.map(async (route) => {
         const { channel, target } = route
         if (this.store.state(target)?.paused) return { channel, status: "paused" }
         const id = fingerprint("digest", digest.id, target)
-        if (!this.store.claim(id, channel, digest.id, "digest"))
+        if (!this.store.claim(id, channel, digest.id, "digest", "", again))
           return { channel, status: "already attempted" }
         try {
-          if (route.channel === "email") await route.send(pages(digest, "email")[0]!, digest.id)
+          if (route.channel === "email" && route.handoff) {
+            this.store.queue(id, "digest", route.handoff.to, digestEmail(digest))
+            return { channel, status: AGENT.waiting }
+          }
+          if (route.channel === "email") await route.send(digestEmail(digest), digest.id)
           else await this.sendParts(route, digest)
           this.store.finish(id, "accepted")
           return { channel, status: "accepted" }
-        } catch {
+        } catch (error) {
+          if (error instanceof Refused) {
+            this.store.finish(id, "refused")
+            return { channel, status: "refused", reason: error.message }
+          }
           this.store.finish(id, "uncertain")
           return { channel, status: "uncertain" }
         }

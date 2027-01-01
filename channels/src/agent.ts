@@ -26,7 +26,7 @@ export function replyServer(home: string) {
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async () => authorized((db, s) => ({
     instructions: s.agentBrief, pending: db.replies(true),
-    email: s.email && s.replyTo ? { from: s.address, to: s.replyTo, subject: "Holmes · YYYY-MM-DD" } : null,
+    email: s.email && s.replyTo && s.emailProvider !== "gmail" ? { from: s.address, to: s.replyTo, subject: "Holmes · YYYY-MM-DD" } : null,
   })))
   server.registerTool("reply_resolve", {
     description: "Save a local result or draft for review and mark one pending reply handled. Sends nothing.",
@@ -42,7 +42,7 @@ export function replyServer(home: string) {
     annotations: { destructiveHint: false, openWorldHint: false, idempotentHint: true },
   }, async input => authorized((db, s) => {
     const date = /^(?:re:\s*)+Holmes · (\d{4}-\d\d-\d\d)$/i.exec(input.subject.trim())?.[1]
-    if (!s.email || !s.replyTo || !date || input.from.toLowerCase() !== s.address.toLowerCase() ||
+    if (!s.email || !s.replyTo || s.emailProvider === "gmail" || !date || input.from.toLowerCase() !== s.address.toLowerCase() ||
         input.to.toLowerCase() !== s.replyTo.toLowerCase()) throw Error()
     const id = fingerprint("email-reply", s.replyTo, input.messageId)
     const saved = db.claim(id, "email", date, "reply", input.text)

@@ -19,6 +19,15 @@ export async function probe(channel: Channel, e: Env, request: typeof fetch = fe
   }
   switch (channel) {
     case "email": {
+      if (e.HOLMES_EMAIL_PROVIDER === "cloudflare") {
+        const { success, result } = await read("https://api.cloudflare.com/client/v4/accounts/" +
+          e.HOLMES_CLOUDFLARE_ACCOUNT_ID + "/email/sending/limits", "Bearer " + e.HOLMES_CLOUDFLARE_API_TOKEN)
+        if (success !== true || !result) throw Error()
+        const who = result.recipient_mode === "verified_only" ? " It only sends to addresses verified in your Cloudflare account."
+          : result.recipient_mode === "arbitrary" ? " It can send to any address." : ""
+        const full = result.usage?.over_quota === true ? " Today's sending limit is used up." : ""
+        return "Cloudflare connected." + who + full + " The sender's domain and the token's permission to send are unverified."
+      }
       const domains = await read("https://api.resend.com/domains", "Bearer " + e.RESEND_API_KEY)
       if (domains.restricted) return "Resend recognized a send-only key. Domain access is restricted."
       if (!Array.isArray(domains.data)) throw Error()

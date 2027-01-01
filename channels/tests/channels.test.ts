@@ -297,7 +297,7 @@ test("CLI preview needs no credentials and a delivery requires explicit confirma
   expect(send.stderr.toString()).toContain("--confirm")
 })
 
-test("email only sends one plain text digest and never exposes a webhook", async () => {
+test("email sends one digest as text and escaped HTML and never exposes a webhook", async () => {
   await service.close()
   const settings = { email: true, address: "reader@example.org", slack: false, sms: false, telegram: false }
   await writeFile(join(home, "delivery.json"), JSON.stringify(settings))
@@ -308,9 +308,12 @@ test("email only sends one plain text digest and never exposes a webhook", async
   service = new Service(home, [dest])
   const digest = { ...sample, body: "<b>Hi</b> " + "text ".repeat(1100) }
   expect((await service.deliver(digest))[0]?.status).toBe("accepted")
-  expect(sent).toEqual([{ path: "/emails", fields: {
+  const { html, ...fields } = sent[0]!.fields
+  expect(fields).toEqual({
     from: "from@example.org", to: ["reader@example.org"], subject: "Holmes · 2026-12-31", text: digest.body,
-  } }])
+  })
+  expect(html).toContain("&lt;b&gt;Hi&lt;/b&gt;")
+  expect(html).not.toContain("<b>Hi")
   const denied = await service.webhook(new Request(url + "/webhooks/email", { method: "POST" }))
   expect(denied.status).toBe(404)
   await service.close()

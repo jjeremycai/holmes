@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, expect, test } from "bun:test"
+import { Database } from "bun:sqlite"
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Archive, check, fromFile, fromX, PAGE } from "../src/bookmarks.ts"
+import { Control } from "../src/control.ts"
+
+let home: string, archive: Archive
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "holmes-bookmarks-"))
+  archive = new Archive(home)
+})
+afterEach(async () => {
+  archive.close()
+  await rm(home, { recursive: true, force: true })
+})
+
+const post = (id: number | string, text = "Post " + id, more = {}) => fromFile({
+  id: String(id), url: `https://x.com/potter/status/${id}`, text, authorHandle: "potter", authorName: "Mara", ...more,
+})!
+const found = (query: string, more = {}) => archive.list({ query, ...more }).items.map((item) => item.id).sort()
+
+// X's list, newest first. The cursor is the place to continue from.
+const x = (ids: number[], calls: [number, string][] = []) => async (count: number, cursor: string) => {
+  calls.push([count, cursor])
+  const from = Number(cursor || 0)
+  return JSON.stringify({
+    data: ids.slice(from, from + count).map((id) => ({ id: String(id), text: "Post " + id, author_id: "7" })),
+    includes: { users: [{ id: "7", username: "potter", name: "Mara" }] },
+    meta: from + count < ids.length ? { next_token: String(from + count) } : {},
+  })
+}
+const down = (from: number, n: number) => Array.from({ length: n }, (_, i) => from - i)
+
+test("search matches word starts, accents, unspaced scripts, links and IDs", () => {
+  archive.add([
+    post(10001, "Glazes over celadon"),
+    post(10002, "A café in Łódź", { authorName: "Tomasz Zieliński", authorHandle: "tomaszclay" }),
+    post(10003, "土を練るときは空気を抜く", { authorName: "陶芸教室", authorHandle: "tougei" }),
+    post(10004, "釉料测试 第三次", { folders: ["Crème kilns"] }),
+  ], "file")
+  for (const [query, ids] of Object.entries({
+    "glaz": ["10001"], "GLAZ cel": ["10001"], "laze": [], "glaz zzz": [],
+    "cafe": ["10002"], "CAFÉ": ["10002"], "lodz": ["10002"], "Łódź": ["10002"], "zielinski": ["10002"], "@tomasz": ["10002"],
+    "空気": ["10003"], "陶芸": ["10003"], "测试": ["10004"], "creme kil": ["10004"],
+    "https://x.com/potter/status/10001": ["10001"], "https://twitter.com/a/status/10003?s=20": ["10003"], "10002": ["10002"],
+    '"': [], "glaz* OR cafe": [], "NEAR(": [],
+  })) expect([query, found(query)]).toEqual([query, ids])
+  expect(found("")).toHaveLength(4)
+  expect(found("%")).toEqual([])
+})
+
+test("lists page, sort and filter without repeating a post", () => {
+  const picture = { images: [{ url: "https://pbs.twimg.com/media/a.jpg", type: "photo" }] }
+  archive.add(Array.from({ length: PAGE + 5 }, (_, i) => post(20000 + i, "Post " + i, {
+    postedAt: 1e12 + i * 1000, savedAt: 2e12 - i * 1000, ...i < 3 ? picture : {},
+  })), "file")
+  const first = archive.list({ sort: "added" }), rest = archive.list({ sort: "added", offset: PAGE })
+  expect([first.items.length, rest.items.length, first.matches]).toEqual([PAGE, 5, PAGE + 5])
+  expect(new Set([...first.items, ...rest.items].map((item) => item.id)).size).toBe(PAGE + 5)
+  expect(first.items[0]!.id).toBe("20000")
+  expect(archive.list({ sort: "added-old" }).items[0]!.id).toBe(String(20000 + PAGE + 4))
+  expect(archive.list({ sort: "posted" }).items[0]!.id).toBe(String(20000 + PAGE + 4))
+  expect(archive.list({ sort: "constructor" }).items[0]!.id).toBe("20000")
+  expect(archive.list({ pictures: true }).matches).toBe(3)
+})
+
+test("folders are created, filed, searched and deleted without losing posts", () => {
+  archive.add([post(1), post(2)], "file")
+  archive.createFolder("  To   read ")
+  expect(() => archive.createFolder("to READ")).toThrow("already have")
+  for (const bad of ["", " ", "x".repeat(61), 5]) expect(() => archive.createFolder(bad)).toThrow("1 to 60")
+  archive.file("1", "to read", true)
+  expect(archive.list({}).folders).toEqual([{ name: "To read", count: 1 }])
+  expect(archive.list({}).unfiled).toBe(1)
+  expect(found("", { folder: "To read" })).toEqual(["1"])
+  expect(found("", { unfiled: true })).toEqual(["2"])
+  expect(found("read")).toEqual(["1"])
+  expect(() => archive.file("1", "Missing", true)).toThrow("no longer here")
+  for (let i = 0; i < 25; i++) { archive.createFolder("Folder " + i); archive.file("2", "Folder " + i, true) }
+  expect(archive.one("2").folders).toHaveLength(20)
+  archive.deleteFolder("To read")
+  expect(archive.one("1").folders).toEqual([])
+  expect([found("read"), archive.list({}).total]).toEqual([[], 2])
+})
+
+test("a second copy of a post fills gaps and never loses its folder, order or saved date", () => {
+  archive.add([post(1, "Old", { savedAt: 5000, folders: ["Kilns"] }), post(2)], "file")
+  archive.add(fromX(JSON.stringify({ data: [{ id: "1", text: "New &amp; longer" }] })).items, "newest")
+  const item = archive.one("1")
+  expect([item.text, item.saved, item.folders, item.name]).toEqual(["New & longer", 5000, ["Kilns"], "Mara"])
+  expect([found("new"), found("old"), archive.list({}).total]).toEqual([["1"], [], 2])
+  // Only posts a check finds at the top count as new for the email.
+  expect(archive.fresh(10).total).toBe(0)
+})
+
+test("X pages keep full text, pictures from X only, and safe cursors", () => {
+  const { items, next } = fromX(JSON.stringify({
+    data: [
+      { id: "5", text: "Cut", note_post: { text: "The whole &lt;post&gt;" }, author_id: "7", created_at: "2026-12-01T00:00:00Z",
+        attachments: { media_keys: ["a", "b", "c"] } },
+      { id: "nope" },
+    ],
+    includes: {
+      users: [{ id: "7", username: "potter", name: "Mara\u0000", profile_image_url: "https://evil.example/a.png" }],
+      media: [
+        { media_key: "a", type: "photo", url: "https://pbs.twimg.com/media/a.jpg", alt_text: "Kiln" },
+        { media_key: "b", type: "video", preview_image_url: "https://pbs.twimg.com/b.jpg" },
+        { media_key: "c", type: "photo", url: "https://pbs.twimg.com.evil.example/c.jpg" },
+      ],
+    },
+    meta: { next_token: "a&b" },
+  }))
+  expect(items).toHaveLength(1)
+  expect(items[0]).toMatchObject({ text: "The whole <post>", name: "Mara", avatar: "", posted: Date.UTC(2026, 11, 1), pictures: [
+    { url: "https://pbs.twimg.com/media/a.jpg", alt: "Kiln", video: false }, { url: "https://pbs.twimg.com/b.jpg", alt: "", video: true }] })
+  expect(next).toBe("")
+  for (const bad of ["<html>", "null", '{"data":5}', '{"errors":[{"title":"Forbidden"}]}']) expect(() => fromX(bad)).toThrow()
+  expect(fromX('{"meta":{"result_count":0}}').items).toEqual([])
+})
+
+test("checks read one page first, then only the gap, and older pages on request", async () => {
+  const calls: [number, string][] = []
+  expect(await check(archive, x(down(5000, 250), calls), false, 1000)).toBe(100)
+  expect(calls).toEqual([[100, ""]])
+  expect(archive.list({}).older).toBe(true)
+  // Nothing new costs one small page.
+  calls.length = 0
+  expect(await check(archive, x(down(5000, 250), calls), false, 2000)).toBe(0)
+  expect(calls).toEqual([[20, ""]])
+  // 150 new posts need more pages, until one that is already here.
+  calls.length = 0
+  expect(await check(archive, x(down(5150, 400), calls), false, 3000)).toBe(150)
+  expect(calls).toEqual([[20, ""], [100, "20"], [100, "120"]])
+  expect(archive.list({}).items[0]!.id).toBe("5150")
+  // Older ones go below everything and don't count as new.
+  calls.length = 0
+  const before = archive.fresh(0).total
+  expect(await check(archive, x(down(5000, 250), calls), true, 4000)).toBe(100)
+  expect(calls).toEqual([[100, "100"]])
+  expect([archive.fresh(0).total, archive.list({ sort: "added-old" }).items[0]!.id]).toEqual([before, "4801"])
+  expect(await check(archive, x(down(5000, 250)), true, 5000)).toBe(50)
+  expect(archive.list({}).older).toBe(false)
+  await expect(check(archive, x([]), true)).rejects.toThrow("no older")
+})
+
+test("a gap that fails or runs late keeps nothing, so the next check still finds it", async () => {
+  await check(archive, x(down(5000, 50)), false, 1000)
+  const all = down(5150, 200), read = x(all)
+  const failing = async (count: number, cursor: string) => {
+    if (cursor === "20") throw new Error("offline")
+    return read(count, cursor)
+  }
+  await expect(check(archive, failing, false, 2000)).rejects.toThrow("offline")
+  await expect(check(archive, () => new Promise(() => {}), false, 2000, 30)).rejects.toThrow("slowly")
+  expect(archive.list({}).total).toBe(50)
+  expect(await check(archive, read, false, 3000)).toBe(150)
+})
+
+test("the panel imports files, pages through cards and refuses bad input", async () => {
+  const panel = new Control(home, { read: async () => ({}), write: async () => {} }, {}, fetch, x(down(900, 3)))
+  const hostile = "<img src=x onerror=alert(1)>"
+  const result = await panel.handle({ action: "bookmarkImport", folders: ["Empty one"], items: [
+    { tweetId: "77", text: hostile, folders: ["Kilns", "", 4], images: [{ url: "https://evil.example/a.png" }] },
+    { id: "1", url: "javascript:alert(1)" }, { id: "2", url: 'https://x.com/"onclick=' }, null, "text", { id: "../x" },
+  ] })
+  expect(result).toEqual({ added: 1, skipped: 5 })
+  const page = await panel.handle({ action: "bookmarks" })
+  expect(page.folders).toEqual([{ name: "Empty one", count: 0 }, { name: "Kilns", count: 1 }])
+  expect(page.items[0]).toMatchObject({ url: "https://x.com/i/web/status/77", text: hostile, pictures: [] })
+  expect((await panel.handle({ action: "bookmarkCheck" })).added).toBe(3)
+  expect((await panel.handle({ action: "bookmarkFile", id: "77", folder: "Kilns", on: false })).unfiled).toBe(4)
+  expect((await panel.handle({ action: "bookmarkOpen", id: "404" })).error).toContain("no longer here")
+  expect((await panel.handle({ action: "bookmarkImport", items: "x" })).error).toContain("JSON")
+  expect((await panel.handle({ action: "bookmarkNonsense" })).error).toBe("Unknown action.")
+  expect((await stat(join(home, "bookmarks/archive.sqlite"))).mode & 0o777).toBe(0o600)
+})
+
+test("a page of the longest posts stays under the panel's 1 MiB limit", () => {
+  const images = Array.from({ length: 20 }, (_, i) => ({ url: "https://pbs.twimg.com/" + "a".repeat(470) + i, description: "陶".repeat(1000) }))
+  archive.add(Array.from({ length: PAGE }, (_, i) => post(3000 + i, "陶".repeat(30000), {
+    images, folders: Array.from({ length: 20 }, (_, f) => "陶".repeat(55) + f),
+  })), "file")
+  const page = archive.list({})
+  expect(page.items[0]).toMatchObject({ cut: true, more: 16 })
+  expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(1 << 20)
+})
+
+test("a damaged archive is reported without its details", async () => {
+  archive.close()
+  await rm(join(home, "bookmarks"), { recursive: true })
+  await writeFile(join(home, "bookmarks"), "not a folder")
+  const panel = new Control(home, { read: async () => ({}), write: async () => {} }, {})
+  expect((await panel.handle({ action: "bookmarks" })).error).toBe("Could not complete the action. Check local settings.")
+  await rm(join(home, "bookmarks"))
+  archive = new Archive(home)
+  expect(new Database(join(home, "bookmarks/archive.sqlite"), { readonly: true }).query("SELECT count(*) AS n FROM posts").get()).toEqual({ n: 0 })
+})

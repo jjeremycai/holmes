@@ -51,6 +51,9 @@ export async function deliveryEnv(home: string, env: Env): Promise<Env> {
       result[key] = config[field]
     }
   }
+  // Files saved before this choice existed have no provider, which means Resend.
+  if (config.emailProvider !== undefined && typeof config.emailProvider !== "string") throw new Error("Invalid delivery settings")
+  result.HOLMES_EMAIL_PROVIDER = config.emailProvider ?? ""
   result.HOLMES_CHANNELS = names.join(",")
   return result
 }

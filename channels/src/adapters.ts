@@ -4,19 +4,44 @@ import { createTwilioAdapter } from "@chat-adapter/twilio"
 import { createLinqAdapter } from "@linqapp/chat-sdk-adapter"
 import { createPhotonAdapter } from "@photon-ai/chat-adapter"
 import { ConsoleLogger, type Adapter, type Message } from "chat"
+import { Notice } from "./bookmarks.ts"
 import { fingerprint, type Channel } from "./digests.ts"
+import type { Mail } from "./email.ts"
 
 type Env = Record<string, string | undefined>
-type Destination = {
-  target: string
-  send(text: string, thread?: string): Promise<void>
-}
+type Destination = { target: string }
 export type Route = Destination & {
+  send(text: string, thread?: string): Promise<void>
   channel: Exclude<Channel, "email">
   adapter: Adapter
   accepts(thread: string, message: Message): boolean
 }
-export type Outbound = Route | (Destination & { channel: "email" })
+/** The key identifies one email, so a repeated request is not delivered twice. */
+export type EmailRoute = Destination & {
+  channel: "email"
+  send(mail: Mail, key: string): Promise<void>
+  /** Set when Holmes can't send it: an agent with the user's own mailbox does. */
+  handoff?: { to: string }
+}
+/** The provider said no, so nothing was sent. Any other failure leaves that unknown. */
+export class Refused extends Notice {}
+export const emailProviders = ["", "resend", "cloudflare", "gmail"]
+const refusals: Record<number, string> = {
+  10000: "Cloudflare doesn't know that account ID.",
+  10004: "Cloudflare's sending limit is reached.",
+  10101: "Cloudflare rejected the API token.",
+  10102: "The API token can't send email. Give it the Email Sending Edit permission.",
+  10103: "Cloudflare rejected this kind of token. Use an API token.",
+  10105: "This Cloudflare account can't use Email Sending.",
+  10200: "The email is too large for Cloudflare.",
+  10203: "Email Sending is turned off for this domain or account.",
+  10204: "The sender's domain isn't set up in Cloudflare Email Sending.",
+  10205: "The sender or recipient is on Cloudflare's suppression list.",
+  10206: "Cloudflare is still setting up the sender's domain.",
+  10207: "Cloudflare paused Email Sending for this account.",
+  10208: "This Cloudflare plan only sends to addresses verified in the account.",
+}
+export type Outbound = Route | EmailRoute
 
 const logger = new ConsoleLogger("silent")
 const phone = /^\+[1-9]\d{7,14}$/
@@ -41,16 +66,55 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
 
   if (channel === "email") {
     const address = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
-    const from = required("HOLMES_EMAIL_FROM", address)
+    const provider = env.HOLMES_EMAIL_PROVIDER?.trim() ?? ""
+    if (!emailProviders.includes(provider)) throw new Error("Missing or invalid HOLMES_EMAIL_PROVIDER")
     const to = required("HOLMES_EMAIL_TO", address)
+    // The same for every provider, so changing it doesn't send an old digest again.
+    const target = fingerprint(channel, to.toLowerCase())
+    if (provider === "gmail") return {
+      channel, target, handoff: { to },
+      send: async () => { throw new Refused("Holmes can't send from Gmail itself.") },
+    }
+    const from = required("HOLMES_EMAIL_FROM", address)
+    if (provider === "cloudflare") {
+      const account = required("HOLMES_CLOUDFLARE_ACCOUNT_ID", /^[a-f0-9]{32}$/i)
+      const token = required("HOLMES_CLOUDFLARE_API_TOKEN")
+      const reply_to = env.HOLMES_REPLY_TO ? required("HOLMES_REPLY_TO", address) : undefined
+      return {
+        channel, target,
+        // Cloudflare has no idempotency key. The record claimed before sending is
+        // what stops a second copy.
+        async send({ subject, text, html }) {
+          const response = await fetch(
+            (loopback ?? "https://api.cloudflare.com/client/v4") + `/accounts/${account}/email/sending/send`, {
+              method: "POST",
+              redirect: "error",
+              signal: AbortSignal.timeout(15000),
+              headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+              body: JSON.stringify({ from, to, reply_to, subject, text, html }),
+            })
+          const data = await response.json() as any
+          if (response.status >= 400 && response.status < 500 && data?.success === false)
+            throw new Refused(refusals[data.errors?.[0]?.code] ?? `Cloudflare refused the email (${response.status}).`)
+          const has = (list: unknown) => Array.isArray(list) &&
+            list.some((item) => typeof item === "string" && item.toLowerCase() === to.toLowerCase())
+          const result = data?.result
+          if (response.ok && data?.success === true) {
+            if (has(result?.permanent_bounces)) throw new Refused("The recipient's mail server rejected the address.")
+            if (has(result?.suppressed_recipients)) throw new Refused("The recipient is on Cloudflare's suppression list.")
+            if (result?.message_id && (has(result.delivered) || has(result.queued))) return
+          }
+          throw new Error("Email unconfirmed")
+        },
+      }
+    }
     const key = required("RESEND_API_KEY")
     const reply_to = env.HOLMES_REPLY_TO ? required("HOLMES_REPLY_TO", address) : undefined
     return {
       channel,
-      target: fingerprint(channel, to.toLowerCase()),
-      async send(text, digestId) {
-        if (!digestId || !/^\d{4}-\d{2}-\d{2}-\d{6}$/.test(digestId))
-          throw new Error("Missing digest date")
+      target,
+      async send({ subject, text, html }, messageKey) {
+        if (!messageKey) throw new Error("Missing email key")
         const response = await fetch((loopback ?? "https://api.resend.com") + "/emails", {
           method: "POST",
           redirect: "error",
@@ -58,9 +122,9 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
           headers: {
             Authorization: "Bearer " + key,
             "Content-Type": "application/json",
-            "Idempotency-Key": fingerprint("email", digestId, to.toLowerCase()),
+            "Idempotency-Key": fingerprint("email", messageKey, to.toLowerCase()),
           },
-          body: JSON.stringify({ from, to: [to], reply_to, subject: "Holmes · " + digestId.slice(0, 10), text }),
+          body: JSON.stringify({ from, to: [to], reply_to, subject, text, html }),
         })
         if (!response.ok) throw new Error("Email unconfirmed")
         const data = await response.json() as { id?: string }
