@@ -1,0 +1,26 @@
+{
+  "name": "holmes-bookmarks",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private, searchable Cloudflare D1 library for bookmarks saved by Holmes and Billy.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "cf-typegen": "wrangler types",
+    "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "deploy": "npm run db:migrations:apply && wrangler deploy"
+  },
+  "cloudflare": {
+    "bindings": {
+      "HOLMES_LIBRARY_KEY": {
+        "description": "Private bearer secret shared with Holmes (at least 16 characters). Generate with: openssl rand -hex 32"
+      }
+    }
+  },
+  "devDependencies": {
+    "typescript": "^7.1.0",
+    "wrangler": "^4.14.0"
+  }
+}

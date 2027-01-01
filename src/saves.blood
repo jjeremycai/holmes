@@ -4,11 +4,27 @@ namespace holmes
 // disk, so a new session or a second agent cannot start a fresh allowance.
 priv const SAVE_LIMIT: u64 = 3
 priv const SAVE_WINDOW: i64 = 21600000
+priv const BOOKMARK_CAP: u64 = 200
 
 @derive(std.Json)
-priv struct MatchArgs { post: str, interest: str }
+priv struct MatchArgs { post: str, interest: str, author: str = "", text: str = "" }
+@derive(std.Json)
+priv struct RecordArgs { post: str, author: str = "", text: str = "", interest: str = "" }
 @derive(std.Json)
 priv struct Saved { id: str, at: i64 }
+
+@derive(std.Json)
+priv struct BookmarkEntry {
+    id: str
+    url: str
+    author: str = ""
+    text: str = ""
+    interest: str = ""
+    kind: str = "user"
+    route: str = "agent"
+    confirmed: bool = true
+    at: i64 = 0
+}
 
 // The agent has to name the interest in the user's own words.
 priv fn matches_interest(interests: str, phrase: str) -> bool {
@@ -16,15 +32,129 @@ priv fn matches_interest(interests: str, phrase: str) -> bool {
     wanted.len() >= 3 && std.text.ascii_lower_str(interests).contains(wanted)
 }
 
+priv fn clean_author(raw: str) -> str fails { Problem } {
+    let trimmed = clean(raw)
+    if trimmed.is_empty() { return "" }
+    let name = if trimmed.starts_with("@") { clean(trimmed[1..].clone()) } else { trimmed }
+    let size: u64 = 0
+    for c in name.chars() {
+        if c < 32 || c == 127 { fail problem("Invalid author name.") }
+        size += 1
+    }
+    if size == 0 || size > 80 { fail problem("Invalid author name.") }
+    name
+}
+
+priv fn clean_excerpt(raw: str) -> str fails { Problem } {
+    if clean(raw).is_empty() { return "" }
+    words(raw, 25000)?
+}
+
+priv fn upsert_bookmark(entries: [BookmarkEntry], move next: BookmarkEntry) -> Vec<BookmarkEntry> {
+    let merged = next
+    for item in entries {
+        if item.id == merged.id {
+            if merged.author.is_empty() { merged.author = item.author.clone() }
+            if merged.text.is_empty() { merged.text = item.text.clone() }
+            if merged.interest.is_empty() { merged.interest = item.interest.clone() }
+            if item.kind == "match" { merged.kind = "match" }
+            if item.confirmed { merged.confirmed = true }
+            if merged.at == 0 { merged.at = item.at }
+        }
+    }
+    let out: Vec<BookmarkEntry> = []
+    out.push(BookmarkEntry {
+        id: merged.id.clone(), url: merged.url.clone(), author: merged.author.clone(),
+        text: merged.text.clone(), interest: merged.interest.clone(), kind: merged.kind.clone(),
+        route: merged.route.clone(), confirmed: merged.confirmed, at: merged.at
+    })
+    for item in entries {
+        if item.id != merged.id && out.len() < BOOKMARK_CAP {
+            out.push(BookmarkEntry {
+                id: item.id.clone(), url: item.url.clone(), author: item.author.clone(),
+                text: item.text.clone(), interest: item.interest.clone(), kind: item.kind.clone(),
+                route: item.route.clone(), confirmed: item.confirmed, at: item.at
+            })
+        }
+    }
+    out
+}
+
+priv fn read_bookmarks_unlocked(home: str) -> Vec<BookmarkEntry> needs { std.sys.Fs } fails { Problem } {
+    let raw = optional_file(std.path.join(home, "bookmarks.json"), "[]")?
+    std.json.decode<Vec<BookmarkEntry>>(raw) ?? fail problem("Invalid bookmarks.json.")
+}
+
+priv fn all_bookmarks(home: str) -> Vec<BookmarkEntry> needs { std.sys.Fs } fails { Problem } {
+    let entries = read_bookmarks_unlocked(home)?
+    let ledger = std.json.decode<Vec<Saved>>(optional_file(std.path.join(home, "interest-bookmarks.json"), "[]")?) ??
+        fail problem("Invalid interest-bookmarks.json.")
+    for saved in ledger {
+        let seen = false
+        for existing in entries {
+            if existing.id == saved.id { seen = true }
+        }
+        if !seen && entries.len() < BOOKMARK_CAP {
+            entries.push(BookmarkEntry {
+                id: saved.id.clone(), url: "https://x.com/i/web/status/${saved.id}",
+                kind: "match", route: "api", confirmed: true, at: saved.at
+            })
+        }
+    }
+    entries
+}
+
+priv fn recorded_bookmarks_json(home: str, count: u64) -> str needs { std.sys.Fs } fails { Problem } {
+    let entries = all_bookmarks(home)?
+    let items: Vec<Bookmark> = []
+    for entry in entries {
+        if items.len() >= count { break }
+        if !entry.confirmed { continue }
+        let who = if entry.author.is_empty() { "unknown" } else { entry.author.clone() }
+        items.push(Bookmark { url: entry.url.clone(), author: move who, text: entry.text.clone() })
+    }
+    std.json.format_pretty(std.json.encode(items)) ?? fail problem("Cannot format bookmarks.")
+}
+
+priv fn lock_bookmarks(fd: std.os.Fd) needs { std.sys.Fs, std.sys.Clock } fails { Problem } {
+    let deadline = std.sys.Clock.now() + 2000000000
+    while std.sys.Clock.now() < deadline {
+        match try std.sys.Fs.lock(fd, .ExclusiveNonBlocking) {
+            .Ok(_) => return
+            .Err(reason) => if reason.kind != .WouldBlock { fail problem("Cannot lock Holmes bookmarks.") }
+        }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    fail problem("Another agent is saving a bookmark. Try again.")
+}
+
+priv fn store_bookmark_entry(home: str, move entry: BookmarkEntry)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
+    ensure_home(home)?
+    let updated: Vec<BookmarkEntry> = {
+        let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ??
+            fail problem("Cannot open Holmes storage.")
+        defer { std.sys.Fs.close(move dir) ?? () }
+        lock_bookmarks(dir)?
+        let merged = upsert_bookmark(read_bookmarks_unlocked(home)?, move entry)
+        write_private(std.path.join(home, "bookmarks.json"), std.json.encode(merged))?
+        merged
+    }
+    if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
+}
+
 priv fn save_match(home: str, args: MatchArgs, r: Routes) -> str
-    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
     let id = post_id(args.post)?
+    let author = clean_author(args.author)?
+    let text = clean_excerpt(args.text)?
     let interests = optional_file(std.path.join(home, "interests.md"), "")?
     if !matches_interest(interests, args.interest) {
         fail problem("Quote a phrase of at least 3 characters from the user's saved interests.")
     }
+    let phrase = clean(args.interest)
     // Sign in before taking the lock. Reserve the slot before asking X.
-    let who: Option<Login> = if r.bookmarks == "browser" { .None } else { .Some(account(home)?) }
+    let who: Option<Login> = if r.bookmarks == "api" { .Some(account(home)?) } else { .None }
     ensure_home(home)?
     let busy = problem("Another agent is saving a bookmark. Skip this one.")
     let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ?? fail busy
@@ -41,8 +171,75 @@ priv fn save_match(home: str, args: MatchArgs, r: Routes) -> str
     if recent.len() >= SAVE_LIMIT { fail problem("The limit of $SAVE_LIMIT interest bookmarks in 6 hours is used up. Do not save more.") }
     recent.push(Saved { id: id.clone(), at: now })
     write_private(file, std.json.encode(recent))?
-    if who is .Some(login) { return bookmark(login.access_token, login.user_id, id)? }
+    let bookmarks_file = std.path.join(home, "bookmarks.json")
+    let current = read_bookmarks_unlocked(home)?
+    if who is .Some(login) {
+        let saved = bookmark(login.access_token, login.user_id, id)?
+        let updated = upsert_bookmark(current, BookmarkEntry {
+            id: id.clone(), url: "https://x.com/i/web/status/$id", author, text, interest: phrase,
+            kind: "match", route: "api", confirmed: true, at: now
+        })
+        write_private(bookmarks_file, std.json.encode(updated))?
+        if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
+        return saved
+    }
+    let updated = upsert_bookmark(current, BookmarkEntry {
+        id: id.clone(), url: "https://x.com/i/web/status/$id", author, text, interest: phrase,
+        kind: "match", route: r.bookmarks.clone(), confirmed: false, at: now
+    })
+    write_private(bookmarks_file, std.json.encode(updated))?
+    if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
+    if r.bookmarks == "agent" {
+        return agent_handoff("Not saved on X yet (${recent.len()} of $SAVE_LIMIT interest bookmarks in 6 hours). Bookmark https://x.com/i/web/status/$id with your own X bookmark tool now, verify it succeeded, then call bookmark_record with post=\"$id\" (and author and text if available) to confirm it for the console. Change nothing else on X.")
+    }
     handoff(r.browser, "Not saved yet. Bookmark https://x.com/i/web/status/$id and verify the saved state. Change nothing else.")
+}
+
+priv fn record_bookmark(home: str, args: RecordArgs, r: Routes) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
+    let id = post_id(args.post)?
+    let author = clean_author(args.author)?
+    let text = clean_excerpt(args.text)?
+    let phrase = clean(args.interest)
+    if !phrase.is_empty() {
+        if r.saves != "on" { fail problem("Interest bookmarks are off.") }
+        let interests = optional_file(std.path.join(home, "interests.md"), "")?
+        if !matches_interest(interests, phrase) {
+            fail problem("Quote a phrase of at least 3 characters from the user's saved interests.")
+        }
+    }
+    ensure_home(home)?
+    let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ??
+        fail problem("Cannot open Holmes storage.")
+    defer { std.sys.Fs.close(move dir) ?? () }
+    lock_bookmarks(dir)?
+    let now = now_ms()
+    if !phrase.is_empty() {
+        let file = std.path.join(home, "interest-bookmarks.json")
+        let past = std.json.decode<Vec<Saved>>(optional_file(file, "[]")?) ??
+            fail problem("Invalid interest-bookmarks.json.")
+        let already = false
+        let recent: Vec<Saved> = []
+        for item in past {
+            if item.id == id { already = true }
+            if item.at > now - SAVE_WINDOW { recent.push(Saved { id: item.id.clone(), at: item.at }) }
+        }
+        if !already {
+            if recent.len() >= SAVE_LIMIT {
+                fail problem("The limit of $SAVE_LIMIT interest bookmarks in 6 hours is used up. Do not save more.")
+            }
+            recent.push(Saved { id: id.clone(), at: now })
+            write_private(file, std.json.encode(recent))?
+        }
+    }
+    let updated = upsert_bookmark(read_bookmarks_unlocked(home)?, BookmarkEntry {
+        id: id.clone(), url: "https://x.com/i/web/status/$id", author, text, interest: phrase.clone(),
+        kind: if phrase.is_empty() { "user" } else { "match" },
+        route: r.bookmarks.clone(), confirmed: true, at: now
+    })
+    write_private(std.path.join(home, "bookmarks.json"), std.json.encode(updated))?
+    if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
+    "Recorded: https://x.com/i/web/status/$id"
 }
 
 test "an interest must come from the saved text" {
@@ -50,4 +247,14 @@ test "an interest must come from the saved text" {
     assert !matches_interest("Glazes, kilns and craft.", "crypto")
     assert !matches_interest("Glazes", "gl")
     assert !matches_interest("", "")
+    assert clean_author(" @potter ")? == "potter"
+    assert clean_author("")? == ""
+    let first = upsert_bookmark([], BookmarkEntry {
+        id: "7", url: "https://x.com/i/web/status/7", interest: "kilns", kind: "match", route: "agent", confirmed: false, at: 10
+    })
+    let second = upsert_bookmark(first, BookmarkEntry {
+        id: "7", url: "https://x.com/i/web/status/7", author: "potter", text: "Cone 10", kind: "user", route: "agent", confirmed: true, at: 20
+    })
+    assert second.len() == 1
+    assert second[0].kind == "match" && second[0].interest == "kilns" && second[0].confirmed && second[0].author == "potter"
 }

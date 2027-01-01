@@ -21,6 +21,9 @@ priv struct Delivery {
     agent: bool = false
     agentBrief: str = ""
     replyTo: str = ""
+    sender: str = ""
+    emailProvider: str = ""
+    emailWorkerUrl: str = ""
 }
 
 @derive(std.Json, Copy)
@@ -49,7 +52,8 @@ priv fn available(key: str) -> bool needs { std.sys.Env } {
 
 priv fn setup() -> Setup needs { std.sys.Env } {
     Setup {
-        email: available("HOLMES_EMAIL_FROM") && available("RESEND_API_KEY"),
+        email: available("HOLMES_EMAIL_FROM") && (available("RESEND_API_KEY") ||
+            (available("HOLMES_EMAIL_WORKER_URL") && available("HOLMES_EMAIL_WORKER_KEY"))),
         telegram: available("TELEGRAM_BOT_TOKEN") && available("TELEGRAM_WEBHOOK_SECRET_TOKEN"),
         slack: available("SLACK_BOT_TOKEN") && available("SLACK_SIGNING_SECRET"),
         sms: available("TWILIO_ACCOUNT_SID") && available("TWILIO_AUTH_TOKEN") &&
@@ -94,6 +98,14 @@ priv fn valid_photon_user(id: str) -> bool {
     true
 }
 
+priv fn valid_sender(name: str) -> bool {
+    if name.len() > 64 { return false }
+    for c in name.chars() {
+        if c < 32 || c == 34 || c == 44 || c == 59 || c == 60 || c == 62 || c == 92 { return false }
+    }
+    true
+}
+
 priv fn delivery_error(d: Delivery) -> str {
     if !numeric(d.listenPort) { return "Enter a listener port." }
     let port = std.json.decode<u16>(d.listenPort) ?? return "Use a port from 1024 to 65535."
@@ -102,6 +114,16 @@ priv fn delivery_error(d: Delivery) -> str {
         d.publicUrl.contains("?") || d.publicUrl.contains("#") || d.publicUrl.contains("@") ||
         d.publicUrl.contains(" ") || d.publicUrl.len() > 512) { return "Enter a public HTTPS base URL." }
     if d.agentBrief.len() > 4096 { return "Keep reply instructions under 4 KB." }
+    if !valid_sender(d.sender) { return "Enter a plain sender name under 64 characters." }
+    if d.emailProvider != "" && d.emailProvider != "resend" && d.emailProvider != "cloudflare" {
+        return "Choose resend or cloudflare for the email provider."
+    }
+    if !d.emailWorkerUrl.is_empty() && (try normalize_https_url(d.emailWorkerUrl)).is_err() {
+        return "Enter an https:// Cloudflare Email Worker URL."
+    }
+    if d.email && d.emailProvider == "cloudflare" && clean(d.emailWorkerUrl).is_empty() {
+        return "Enter your Cloudflare Email Worker URL."
+    }
     if d.agent && d.email && !d.replyTo.is_empty() && !valid_address(d.replyTo) {
         return "Enter an email inbox your agent can read."
     }
