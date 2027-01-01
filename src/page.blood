@@ -12,11 +12,10 @@ priv const PAGE: str = r##"<!doctype html>
 *{box-sizing:border-box}
 html{scrollbar-gutter:stable}
 body{margin:auto;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-footer,.task,.pair,.device,.notice{display:flex;align-items:center}
+footer,.task,.pair,.notice{display:flex;align-items:center}
 footer{justify-content:space-between;gap:14px}
-main{width:min(720px,92%);margin:0 auto}
-/* The same header as Bookmarks, in the same place, so it is wider than this page's column. */
-header{width:min(1180px,92%);margin:0 auto;display:flex;align-items:center;gap:18px;padding:22px 0;border-bottom:1px solid var(--line)}
+header,main{width:min(720px,92%);margin:0 auto}
+header{display:flex;align-items:center;gap:18px;padding:22px 0;border-bottom:1px solid var(--line)}
 /* Two windows onto the same 2172 x 724 artwork. The fingers reach between the H's serifs, so each is clipped. */
 .art{display:block;overflow:hidden;height:auto;stroke:none}
 .wordmark{width:min(130px,32vw)}
@@ -30,8 +29,6 @@ nav a[aria-current]{color:var(--ink);border-color:var(--red)}
 nav a:before{content:"";position:absolute;inset:-6px -9px}
 .brand a{display:block}
 .brand a:focus-visible,nav a:focus-visible{outline:2px solid #fff;outline-offset:4px}
-.device{gap:9px;font-size:14px;color:var(--muted)}
-.device svg{width:17px}
 h1{margin:0}
 section{padding:24px 0;scroll-margin-top:8px}
 section+section{border-top:1px solid var(--line)}
@@ -149,7 +146,7 @@ button:disabled{cursor:default;opacity:.6}
  footer{flex-wrap:wrap;gap:8px}output{order:3;width:100%;text-align:right}
  button{font-size:14px;padding:12px}.notice{padding:13px 10px}
 }
-@media(max-width:720px){header{padding:16px 0}.device{display:none}}
+@media(max-width:720px){header{padding:16px 0}}
 </style>
 </head>
 <body>
@@ -158,7 +155,6 @@ button:disabled{cursor:default;opacity:.6}
   <clipPath id="letters"><path d="M640 60H2125V660H640V500H680V110H640z"/></clipPath>
   <g clip-path="url(#letters)"><image id="artwork" href="@HERO@" width="2172" height="724"/></g>
 </svg></a></h1>
-<div class="device"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>This device</div>
 <nav aria-label="Holmes"><a href="/bookmarks">Bookmarks</a><a href="/" aria-current="page">Settings</a></nav>
 </header>
 <main>
