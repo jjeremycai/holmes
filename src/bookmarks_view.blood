@@ -1,0 +1,601 @@
+namespace holmes
+
+// The Bookmarks page. Posts are strangers' text: the script only ever sets
+// textContent, and the policy in settings.blood allows pictures from X alone.
+priv const BOOKMARKS_PAGE: str = r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bookmarks · Holmes</title>
+<style>
+:root{color-scheme:dark;--bg:#000;--ink:#fafafa;--muted:#b1b1b1;--red:#fc0200;--line:#303030;--card:#0d0d0d}
+*{box-sizing:border-box}
+html{scrollbar-gutter:stable}
+body{margin:auto;min-height:100vh;min-height:100svh;width:min(1180px,92%);background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:22px 0;border-bottom:1px solid var(--line)}
+.art{display:block;overflow:hidden;height:auto;width:min(130px,40vw)}
+.brand{grid-column:2;grid-row:1}
+nav{grid-column:1;grid-row:1;display:flex;gap:18px}
+nav a{color:var(--muted);font-size:14px;font-weight:600;text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
+nav a:hover{color:var(--ink)}
+nav a[aria-current]{color:var(--ink);border-color:var(--red)}
+h1,h2,h3,p,ul{margin:0;padding:0}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select,a,label{touch-action:manipulation}
+button{cursor:pointer;background:none;border:0;font-size:14px;font-weight:600}
+button:disabled{cursor:default;opacity:.55}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.find{position:sticky;top:0;z-index:2;background:var(--bg);padding:16px 0 10px}
+.find input{width:100%;height:46px;padding:0 14px;border:1px solid #424242;border-radius:5px;background:#101010;font-size:16px;appearance:none}
+.find input:focus{outline:1px solid var(--red);border-color:var(--red)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 2px}
+.chip{border:1px solid #454545;border-radius:20px;padding:6px 13px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip:hover{color:var(--ink);border-color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#000}
+.chip i{font-style:normal;font-weight:400;margin-left:6px}
+.small{font-size:13px;color:var(--muted)}
+.small a,.empty a{color:var(--ink)}
+.line{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px}
+.line .push{margin-left:auto}
+.button{border:1px solid #494949;border-radius:4px;padding:7px 12px;color:var(--ink);font-size:13px}
+.button:hover:not(:disabled){border-color:var(--ink)}
+.primary{background:var(--red);border-color:var(--red);color:#000}
+.primary:hover:not(:disabled){background:var(--ink)}
+.field{border:1px solid #454545;border-radius:4px;background:#101010;padding:7px 10px;font-size:13px;font-weight:600}
+input.field{font-weight:400;min-width:0;width:240px}
+.tick{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;cursor:pointer}
+.tick input{accent-color:var(--red);width:17px;height:17px;margin:0}
+.pair{display:flex;border:1px solid #454545;border-radius:4px}
+.pair button{padding:7px 13px;font-size:13px;color:var(--muted)}
+.pair button[aria-pressed=true]{background:var(--red);color:#000;border-radius:3px}
+#status{display:block;min-height:20px;margin-top:10px}
+#status.error,.error{color:#ff6359}
+#counts{font-size:14px;font-weight:600}
+main{min-height:70vh;padding-bottom:56px}
+#posts{list-style:none;margin-top:12px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(var(--columns,3),minmax(0,1fr));grid-auto-rows:152px;grid-auto-flow:dense}
+.card{position:relative;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--card);overflow:hidden;transition:border-color .12s}
+.card:hover{border-color:#777}
+.card:focus-within{border-color:#fff}
+.grid .card{display:flex;flex-direction:column;padding:13px 14px}
+.grid .tall{grid-row:span 2}
+.who{display:flex;align-items:center;gap:9px;min-width:0;flex:none}
+.face{position:relative;flex:none;width:30px;height:30px;border-radius:50%;background:#2a2a2a;overflow:hidden;display:grid;place-items:center;font-size:13px;font-weight:600;color:var(--muted)}
+.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.who div{min-width:0;flex:1}
+.who h3{font-size:14px;line-height:1.25;letter-spacing:-.01em}
+.open{display:block;width:100%;padding:0;text-align:left;font-size:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.open:after{content:"";position:absolute;inset:0;border-radius:8px}
+.open:focus-visible{outline:0}
+.open:focus-visible:after{outline:2px solid #fff;outline-offset:-3px}
+.meta{display:block;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.words{margin-top:9px;font-size:14px;line-height:20px;overflow-wrap:anywhere;white-space:pre-line;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;flex:none}
+.tall .words{-webkit-line-clamp:12}
+.pictured .words{-webkit-line-clamp:4}
+.shot{position:relative;flex:1;min-height:0;margin-top:10px;border-radius:5px;background:#1c1c1c;overflow:hidden}
+.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.badge{position:absolute;right:6px;bottom:6px;background:#000c;border-radius:3px;padding:2px 7px;font-size:12px}
+.index{border-top:1px solid var(--line)}
+.index .card{display:grid;grid-template-columns:190px minmax(0,1fr) 44px 96px;gap:14px;align-items:center;height:54px;border-width:0 0 1px;border-radius:0;background:none;padding:0 6px}
+.index .card:hover{background:#111}
+.index .who .meta,.index .words{display:block;margin:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.index .shot{flex:none;margin:0;width:44px;height:36px}
+.index .badge{display:none}
+.index .when{text-align:right}
+.empty{padding:64px 0;text-align:center;color:var(--muted)}
+.empty h2{font-size:21px;font-weight:600;letter-spacing:-.025em;color:var(--ink);margin-bottom:6px}
+.empty p{max-width:520px;margin:0 auto 14px}
+.foot{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:22px}
+dialog{width:min(640px,94vw);max-height:min(88vh,900px);padding:0;border:1px solid #4a4a4a;border-radius:10px;background:#0b0b0b;color:var(--ink);overscroll-behavior:contain}
+dialog::backdrop{background:#000b}
+.inside{padding:20px 22px 22px}
+.top{display:flex;align-items:center;gap:12px}
+.top .who{flex:1}.top .face{width:40px;height:40px}
+.top h2{font-size:17px;line-height:1.3;overflow-wrap:anywhere}
+.close{flex:none;width:36px;height:36px;border-radius:50%;font-size:22px;line-height:1;color:var(--muted)}
+.close:hover{background:#222;color:var(--ink)}
+.full{margin-top:16px;font-size:16px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.frames{display:grid;gap:10px;margin-top:16px}
+.frames .shot{margin:0;aspect-ratio:16/10;background:#161616}
+.frames .shot img{object-fit:contain}
+.file{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+.file h3{font-size:14px;margin-bottom:10px}
+.file ul{list-style:none;display:flex;flex-wrap:wrap;gap:10px 18px;margin-bottom:12px}
+.file .tick{overflow-wrap:anywhere}
+.file p{margin-top:10px}
+#mail{width:min(720px,94vw)}
+#mail iframe{display:block;width:100%;height:min(54vh,560px);border:1px solid var(--line);border-radius:5px;background:#fff;margin-top:14px}
+#mail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto;background:#141414;padding:14px;font:13px/1.55 ui-monospace,Menlo,monospace}
+@media(max-width:900px){.grid{grid-template-columns:repeat(min(2,var(--columns,3)),minmax(0,1fr))}}
+@media(max-width:720px){
+ header{padding:16px 0 0;grid-template-columns:1fr}.brand{grid-column:1}nav{grid-row:2;gap:22px;margin-top:10px}nav a{padding:8px 0}
+ .grid{grid-template-columns:minmax(0,1fr)}.columns{display:none}
+ .chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -4vw;padding:4px 4vw 8px;scrollbar-width:none}.chip{flex:none;max-width:70vw;padding:9px 14px}
+ .button,.field,.pair button{padding:10px 12px}.field{font-size:16px}input.field{flex:1;width:auto}
+ .line .push{margin-left:0}
+ .index .card{grid-template-columns:30px minmax(0,1fr) 44px;grid-template-rows:auto auto;gap:0 10px;height:68px;align-content:center}
+ .index .who{display:contents}.index .face{grid-row:1/3}.index .who div{grid-column:2;grid-row:1}.index .who .meta,.index .when{display:none}
+ .index .words{grid-column:2;grid-row:2;color:var(--muted);font-size:13px}.index .shot{grid-column:3;grid-row:1/3}
+ .inside{padding:16px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><svg class="art" viewBox="647 69 1470 585" role="img" aria-label="Holmes">
+  <clipPath id="letters"><path d="M640 60H2125V660H640V500H680V110H640z"/></clipPath>
+  <g clip-path="url(#letters)"><image href="@HERO@" width="2172" height="724"/></g>
+</svg></div>
+<nav aria-label="Holmes"><a href="/bookmarks" aria-current="page">Bookmarks</a><a href="/">Settings</a></nav>
+</header>
+<main>
+<h1 class="unseen">Bookmarks</h1>
+<div class="find"><label class="unseen" for="query">Search bookmarks</label>
+<input id="query" type="search" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Search posts, people, folders or paste a link" aria-keyshortcuts="/"></div>
+<div class="chips" id="folders" role="group" aria-label="Folders"></div>
+<form class="line" id="newFolder" hidden>
+<label class="unseen" for="folderName">Folder name</label><input class="field" id="folderName" maxlength="60" autocomplete="off" placeholder="Folder name" required>
+<button class="button primary">Create folder</button><button class="button" type="button" id="cancelFolder">Cancel</button>
+<span class="small">Folders stay in Holmes. They don’t change your folders on X.</span>
+</form>
+<div class="line" id="folderTools" hidden>
+<button class="button" id="deleteFolder">Delete folder</button>
+<span id="sureFolder" hidden class="line" style="margin:0"><span class="small" id="sureText"></span><button class="button" id="yesDelete">Delete</button><button class="button" id="noDelete">Keep</button></span>
+</div>
+<div class="line">
+<label class="unseen" for="sort">Sort</label>
+<select class="field" id="sort"><option value="">Best match</option><option value="added">Newest saved</option><option value="added-old">Oldest saved</option><option value="posted">Newest posts</option><option value="posted-old">Oldest posts</option></select>
+<label class="tick"><input type="checkbox" id="pictures"> Pictures only</label>
+<div class="pair push" role="group" aria-label="Layout"><button id="asGrid" aria-pressed="true">Grid</button><button id="asIndex" aria-pressed="false">Index</button></div>
+<span class="columns" id="columnBox"><label class="unseen" for="columns">Columns</label>
+<select class="field" id="columns"><option value="2">2 columns</option><option value="3">3 columns</option><option value="4">4 columns</option></select></span>
+</div>
+<div class="line">
+<button class="button primary" id="check" hidden>Check X</button>
+<button class="button" id="import">Import a file</button><input type="file" id="file" accept=".json,application/json" hidden>
+<button class="button" id="email" hidden></button>
+<span class="small" id="source"></span>
+</div>
+<output class="small" id="status" role="status"></output>
+<h2 id="counts" aria-live="polite">Loading…</h2>
+<ul id="posts" class="grid"></ul>
+<div class="empty" id="empty" hidden><h2></h2><p></p><button class="button" id="clear" hidden>Clear search and filters</button></div>
+<div class="foot"><button class="button" id="more" hidden>Load more</button>
+<button class="button" id="older" hidden>Get older bookmarks from X</button><span class="small" id="olderNote" hidden>Reads up to 100 more. X bills each bookmark, author and picture.</span></div>
+</main>
+<dialog id="post" aria-labelledby="postName"><div class="inside">
+<div class="top"><div class="who"><span class="face" id="postFace" aria-hidden="true"></span><div><h2 id="postName"></h2><span class="meta" id="postMeta"></span></div></div>
+<button class="close" aria-label="Close">×</button></div>
+<p class="full" id="postText"></p>
+<div class="frames" id="postPictures"></div>
+<div class="line"><a class="button" id="postLink" target="_blank" rel="noopener noreferrer" style="text-decoration:none;font-weight:600"></a></div>
+<div class="file"><h3 id="fileTitle">Folders</h3><ul id="postFolders" aria-labelledby="fileTitle"></ul>
+<form class="line" id="postFolder" style="margin:0"><label class="unseen" for="postFolderName">New folder</label><input class="field" id="postFolderName" maxlength="60" autocomplete="off" placeholder="New folder" required><button class="button">Create and file</button></form>
+<p class="small">Folders stay in Holmes. They don’t change your folders on X.</p>
+<p class="small" id="postStatus" role="status"></p></div>
+</div></dialog>
+<dialog id="mail" aria-labelledby="mailTitle"><div class="inside">
+<div class="top"><div class="who"><div><h2 id="mailTitle"></h2><span class="meta" id="mailTo"></span></div></div><button class="close" aria-label="Close">×</button></div>
+<iframe id="mailFrame" sandbox="" title="Email preview" hidden></iframe><pre id="mailText" tabindex="0" hidden></pre>
+<div class="line"><button class="button primary" id="sendMail"></button><button class="button" id="cancelMail">Cancel</button></div>
+<p class="small" id="mailStatus" role="status"></p>
+</div></dialog>
+<script>
+const el = selector => document.querySelector(selector)
+function make(parent,tag,text,cls) {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (cls) node.className = cls
+  parent.append(node)
+  return node
+}
+async function control(action,options={}) {
+  const reply = await fetch('/control',{method:'POST',headers:{'X-Holmes':'settings','Content-Type':'application/json'},body:JSON.stringify({action,...options})})
+  if (!reply.ok) throw new Error(await reply.text())
+  const data = await reply.json()
+  if (data.error) throw new Error(data.error)
+  return data
+}
+const remember = (key,value) => {try{localStorage.setItem('holmes.'+key,value)}catch{}}
+const recall = key => {try{return localStorage.getItem('holmes.'+key)}catch{return null}}
+const count = (n,noun) => n.toLocaleString('en-US')+' '+noun+(n===1?'':'s')
+const day = at => at ? new Date(at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : ''
+const author = item => item.name || (item.handle ? '@'+item.handle : 'Saved link')
+const view = {query:'',folder:null,unfiled:false,pictures:false,sort:''}
+let shown=[], page, routes, turn=0, working=false
+
+function say(text,error=false) {
+  el('#status').textContent=text
+  el('#status').classList.toggle('error',error)
+}
+function face(box,item) {
+  box.replaceChildren(author(item).replace('@','').slice(0,1).toUpperCase())
+  if (item.avatar) picture(box,item.avatar,'')
+}
+function picture(box,url,alt) {
+  const img = make(box,'img')
+  img.alt=alt
+  img.loading='lazy'
+  img.decoding='async'
+  img.referrerPolicy='no-referrer'
+  img.onerror=()=>img.remove()
+  img.src=url
+}
+function card(item) {
+  const first=item.pictures[0], lines=item.text.split('\n').length
+  const box=make(el('#posts'),'li','','card'+(first?' tall pictured':item.text.length>150||lines>4?' tall':''))
+  box.dataset.id=item.id
+  const who=make(box,'div','','who')
+  const avatar=make(who,'span','','face')
+  avatar.setAttribute('aria-hidden','true')
+  face(avatar,item)
+  const name=make(who,'div')
+  const open=make(make(name,'h3'),'button',author(item),'open')
+  open.setAttribute('aria-haspopup','dialog')
+  open.onclick=()=>openPost(item.id)
+  make(name,'span',[item.name&&item.handle?'@'+item.handle:'',grid()?day(item.posted):''].filter(Boolean).join(' · '),'meta')
+  make(box,'p',item.text+(item.cut?'…':'')||'No text','words')
+  if (first) {
+    const shot=make(box,'div','','shot')
+    picture(shot,first.url,first.alt)
+    const extra=item.pictures.length-1+item.more
+    if (first.video||extra) make(shot,'span',[first.video?'Video':'',extra?'+'+extra:''].filter(Boolean).join(' '),'badge')
+  } else if (!grid()) make(box,'span')
+  if (!grid()) make(box,'span',day(item.posted),'meta when')
+}
+const grid = () => el('#posts').classList.contains('grid')
+function drawCards(items,keep) {
+  if (!keep) el('#posts').replaceChildren()
+  items.forEach(card)
+}
+function chip(label,n,on,pick) {
+  const node=make(el('#folders'),'button',label+' ','chip')
+  make(node,'i',n.toLocaleString('en-US'))
+  node.setAttribute('aria-pressed',on)
+  node.onclick=async()=>{
+    pick()
+    closeFolderTools()
+    await load()
+    // The chips were drawn again, so keep the keyboard where it was.
+    ;[...document.querySelectorAll('.chip')].find(x=>x.getAttribute('aria-pressed')==='true')?.focus()
+  }
+}
+function drawFolders() {
+  el('#folders').replaceChildren()
+  chip('All',page.total,!view.folder&&!view.unfiled,()=>{view.folder=null;view.unfiled=false})
+  chip('Unfiled',page.unfiled,view.unfiled,()=>{view.folder=null;view.unfiled=true})
+  for (const {name,count:n} of page.folders) chip(name,n,view.folder===name,()=>{view.folder=name;view.unfiled=false})
+  const add=make(el('#folders'),'button','+ New folder','chip')
+  add.id='addFolder'
+  add.setAttribute('aria-expanded',!el('#newFolder').hidden)
+  add.setAttribute('aria-controls','newFolder')
+  add.onclick=()=>{el('#newFolder').hidden=false;add.setAttribute('aria-expanded',true);el('#folderName').focus()}
+  el('#folderTools').hidden=!view.folder
+}
+function closeFolderTools() {
+  el('#sureFolder').hidden=true
+  el('#deleteFolder').hidden=false
+}
+function draw() {
+  drawFolders()
+  const filtered=view.query||view.folder||view.unfiled||view.pictures
+  el('#counts').textContent=!page.total?'':filtered?page.matches.toLocaleString('en-US')+' of '+count(page.total,'bookmark'):count(page.total,'bookmark')
+  el('#empty').hidden=page.matches>0
+  el('#clear').hidden=!view.query&&!view.pictures
+  const api=routes?.routes.bookmarks==='api', ready=api&&routes.signedIn
+  const [title,text]=!page.total?['No bookmarks here yet',ready?'Check X to read your newest 100. X bills each bookmark, author and picture it sends: up to about $1.10, plus half a cent per picture. Or import a JSON file.':'Import a JSON file of bookmarks to search and file them here.']
+    :view.query?['Nothing matches “'+view.query+'”','Every word has to match the start of a word in the post, its author or its folders.']
+    :view.pictures?['No pictures here','None of these bookmarks has a picture.']
+    :view.unfiled?['Everything is filed','Every bookmark is in a folder.']
+    :['Nothing in “'+view.folder+'” yet','Open a bookmark to file it here.']
+  el('#empty h2').textContent=title
+  el('#empty p').textContent=text
+  el('#more').hidden=shown.length>=page.matches
+  el('#check').hidden=!ready
+  el('#older').hidden=el('#olderNote').hidden=!ready||!page.older||shown.length<page.matches
+  el('#email').hidden=!page.fresh
+  el('#email').textContent='Email '+count(page.fresh,'new bookmark')
+  const source=el('#source')
+  source.replaceChildren()
+  if (!routes) return
+  if (!api) source.append('Bookmarks are set to Browser, so Holmes doesn’t call the X API here. Import a file, or choose API in ')
+  else if (!routes.signedIn) source.append('To check X from here, connect it in ')
+  else source.append((page.checked?'Checked '+new Date(page.checked).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})+'. ':'')+'X bills each bookmark, author and picture it sends.')
+  if (!ready) {make(source,'a','Settings').href='/';source.append('.')}
+}
+async function load(more=false) {
+  const mine=++turn
+  const filter={...view,offset:more?shown.length:0}
+  try {
+    const data=await control('bookmarks',{filter})
+    if (mine!==turn) return
+    take(data,more)
+  } catch(e) {if (mine===turn) {say(e.message,true);if(!page)el('#counts').textContent=''}}
+}
+function take(data,more=false) {
+  page=data
+  // The folder can be gone if another tab deleted it.
+  if (view.folder&&!page.folders.some(f=>f.name===view.folder)) {view.folder=null;return load()}
+  shown=more?[...shown,...data.items]:data.items
+  drawCards(data.items,more)
+  draw()
+}
+async function work(button,note,task) {
+  if (working) return
+  working=true
+  button.disabled=true
+  say(note)
+  try {say(await task()||'')}
+  catch(e) {say(e.message,true)}
+  finally {working=false;button.disabled=false}
+}
+let typing
+function sortChoice() {
+  const best=el('#sort option')
+  best.hidden=best.disabled=!view.query
+  el('#sort').value=view.sort||(view.query?'':'added')
+}
+el('#query').oninput=()=>{
+  clearTimeout(typing)
+  typing=setTimeout(()=>{view.query=el('#query').value.trim();sortChoice();load()},140)
+}
+el('#sort').onchange=()=>{view.sort=el('#sort').value;load()}
+el('#pictures').onchange=()=>{view.pictures=el('#pictures').checked;load()}
+el('#clear').onclick=async()=>{
+  view.query=el('#query').value='';view.pictures=el('#pictures').checked=false
+  sortChoice()
+  await load()
+  el('#query').focus()
+}
+el('#more').onclick=async()=>{
+  const from=shown.length
+  await load(true)
+  if (el('#more').hidden) el('#posts').children[from]?.querySelector('.open').focus()
+}
+function layout(kind) {
+  el('#posts').className=kind
+  el('#asGrid').setAttribute('aria-pressed',kind==='grid')
+  el('#asIndex').setAttribute('aria-pressed',kind==='index')
+  el('#columnBox').hidden=kind!=='grid'
+  remember('layout',kind)
+  drawCards(shown)
+}
+el('#asGrid').onclick=()=>layout('grid')
+el('#asIndex').onclick=()=>layout('index')
+function columns(n) {
+  el('#columns').value=n
+  el('#posts').style.setProperty('--columns',n)
+  remember('columns',n)
+}
+el('#columns').onchange=()=>columns(el('#columns').value)
+document.addEventListener('keydown',e=>{
+  if (e.key!=='/'||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('dialog[open]')||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return
+  e.preventDefault()
+  el('#query').focus()
+  el('#query').select()
+})
+
+el('#newFolder').onsubmit=e=>{
+  e.preventDefault()
+  work(el('#newFolder .primary'),'',async()=>{
+    await control('bookmarkFolder',{name:el('#folderName').value})
+    await load()
+    closeNewFolder()
+    return 'Folder created.'
+  })
+}
+function closeNewFolder() {
+  el('#newFolder').hidden=true
+  el('#folderName').value=''
+  el('#addFolder').setAttribute('aria-expanded',false)
+  el('#addFolder').focus()
+}
+el('#cancelFolder').onclick=closeNewFolder
+el('#deleteFolder').onclick=()=>{
+  el('#sureText').textContent='Delete “'+view.folder+'”? Its bookmarks stay here.'
+  el('#sureFolder').hidden=false
+  el('#deleteFolder').hidden=true
+  el('#noDelete').focus()
+}
+el('#noDelete').onclick=()=>{closeFolderTools();el('#deleteFolder').focus()}
+el('#yesDelete').onclick=()=>work(el('#yesDelete'),'',async()=>{
+  const name=view.folder
+  view.folder=null
+  closeFolderTools()
+  await control('bookmarkFolderDelete',{name})
+  await load()
+  el('.chip').focus()
+  return 'Folder deleted.'
+})
+
+const dialog=el('#post')
+let current, filed
+async function openPost(id) {
+  try {current=await control('bookmarkOpen',{id})}
+  catch(e) {return say(e.message,true)}
+  filed=false
+  face(el('#postFace'),current)
+  el('#postName').textContent=author(current)
+  el('#postMeta').textContent=[current.name&&current.handle?'@'+current.handle:'',current.posted?'Posted '+day(current.posted):'',current.saved?'Saved '+day(current.saved):''].filter(Boolean).join(' · ')
+  el('#postText').textContent=current.text||'No text'
+  el('#postPictures').replaceChildren()
+  for (const p of current.pictures) {
+    const shot=make(el('#postPictures'),'div','','shot')
+    picture(shot,p.url,p.alt||'Picture without a description')
+    if (p.video) make(shot,'span','Video. Play it on X.','badge')
+  }
+  const link=el('#postLink')
+  const safe=/^https:\/\//.test(current.url)
+  link.hidden=!safe
+  if (safe) link.href=current.url
+  link.textContent=/^https:\/\/(x|twitter)\.com\//.test(current.url)?'Open on X ↗':'Open link ↗'
+  el('#postStatus').textContent=''
+  el('#postFolderName').value=''
+  drawFiling()
+  dialog.showModal()
+  dialog.scrollTop=0
+}
+function drawFiling() {
+  const list=el('#postFolders')
+  list.replaceChildren()
+  list.hidden=!page.folders.length
+  for (const {name} of page.folders) {
+    const label=make(make(list,'li'),'label','','tick')
+    const box=make(label,'input')
+    box.type='checkbox'
+    box.checked=current.folders.includes(name)
+    box.onchange=()=>file(name,box.checked,box)
+    label.append(name)
+  }
+}
+async function file(name,on,box) {
+  const note=el('#postStatus')
+  note.classList.remove('error')
+  try {
+    page=await control('bookmarkFile',{id:current.id,folder:name,on,filter:view})
+    current=await control('bookmarkOpen',{id:current.id})
+    filed=true
+    if (box) box.checked=current.folders.includes(name)
+    note.textContent=current.folders.includes(name)===on?(on?'Filed in “':'Removed from “')+name+'”.':'A bookmark can be in 20 folders at most.'
+  } catch(e) {
+    if (box) box.checked=!on
+    note.classList.add('error')
+    note.textContent=e.message
+  }
+}
+el('#postFolder').onsubmit=async e=>{
+  e.preventDefault()
+  const name=el('#postFolderName').value.trim().replace(/\s+/g,' ')
+  const known=page.folders.find(f=>f.name.toLowerCase()===name.toLowerCase())
+  try {
+    if (!known) page=await control('bookmarkFolder',{name,filter:view})
+    await file(known?.name??name,true)
+    drawFiling()
+    el('#postFolderName').value=''
+  } catch(error) {
+    el('#postStatus').classList.add('error')
+    el('#postStatus').textContent=error.message
+  }
+}
+dialog.onclose=async()=>{
+  const id=current.id
+  if (filed) await load()
+  const cards=[...el('#posts').children]
+  ;(cards.find(c=>c.dataset.id===id)?.querySelector('.open')??el('.chip[aria-pressed=true]')??el('#query')).focus({preventScroll:true})
+}
+for (const box of document.querySelectorAll('dialog')) {
+  box.querySelector('.close').onclick=()=>box.close()
+  box.onclick=e=>{if (e.target===box) box.close()}
+}
+
+el('#check').onclick=()=>work(el('#check'),'Checking X. This can take up to a minute, and search waits for it.',async()=>{
+  const data=await control('bookmarkCheck')
+  await load()
+  return data.added?'Added '+count(data.added,'bookmark')+'.':'Nothing new.'
+})
+el('#older').onclick=()=>work(el('#older'),'Reading older bookmarks from X…',async()=>{
+  const at=shown.length, data=await control('bookmarkCheck',{older:true})
+  await load()
+  while (shown.length<=at&&shown.length<page.matches) await load(true)
+  return data.added?'Added '+count(data.added,'older bookmark')+'.':'X has no older bookmarks to send.'
+})
+
+// Large files go over in pieces, because one request holds at most 128 KB.
+const FIELDS=['id','tweetId','url','authorHandle','authorName','authorAvatar','postedAt','archivedAt','firstArchivedAt','addedAt','savedAt','folders']
+function slim(entry) {
+  const out={}
+  if (!entry||typeof entry!=='object') return out
+  for (const key of FIELDS) if (entry[key]!==undefined) out[key]=entry[key]
+  if (typeof entry.text==='string') out.text=entry.text.slice(0,30000)
+  if (Array.isArray(entry.images)) out.images=entry.images.slice(0,20).map(i=>({url:i?.url,type:i?.type,description:typeof i?.description==='string'?i.description.slice(0,1000):''}))
+  return out
+}
+el('#import').onclick=()=>el('#file').click()
+el('#file').onchange=()=>{
+  const chosen=el('#file').files[0]
+  el('#file').value=''
+  if (chosen) work(el('#import'),'Importing…',()=>importFile(chosen))
+}
+async function importFile(chosen) {
+  if (chosen.size>100*1024*1024) throw new Error('Choose a file under 100 MB.')
+  let data
+  try {data=JSON.parse(await chosen.text())} catch {throw new Error('That file isn’t JSON.')}
+  const entries=Array.isArray(data)?data:data?.bookmarks
+  if (!Array.isArray(entries)) throw new Error('That file has no list of bookmarks.')
+  const names=(Array.isArray(data.folders)?data.folders:[]).map(f=>typeof f==='string'?f:f?.name).filter(n=>typeof n==='string'&&n.trim()&&n.trim().length<=60).slice(0,500)
+  const encoder=new TextEncoder()
+  let added=0, skipped=0, batch=[], size=0, done=0
+  const send=async folders=>{
+    if (!batch.length&&!folders) return
+    const result=await control('bookmarkImport',{items:batch,...folders?{folders}:{}})
+    added+=result.added;skipped+=result.skipped;done+=batch.length
+    batch=[];size=0
+    say('Importing… '+done.toLocaleString('en-US')+' of '+entries.length.toLocaleString('en-US'))
+  }
+  try {
+    if (names.length) await send(names)
+    for (const entry of entries) {
+      const item=slim(entry), bytes=encoder.encode(JSON.stringify(item)).length+1
+      if (bytes>110000) {skipped++;done++;continue}
+      if (size+bytes>110000||batch.length>=500) await send()
+      batch.push(item);size+=bytes
+    }
+    await send()
+  } catch(e) {
+    await load()
+    throw new Error('Stopped after '+done.toLocaleString('en-US')+' of '+entries.length.toLocaleString('en-US')+'. '+e.message+' You can import the file again.')
+  }
+  await load()
+  const same=entries.length-added-skipped
+  return 'Imported '+count(added,'bookmark')+'.'+(same?' '+same.toLocaleString('en-US')+' already here.':'')+(skipped?' '+skipped.toLocaleString('en-US')+' could not be read.':'')
+}
+
+const mail=el('#mail')
+let token
+el('#email').onclick=()=>work(el('#email'),'',async()=>{
+  const data=await control('bookmarkPreview')
+  token=data.token
+  el('#mailTitle').textContent=data.subject
+  el('#mailTo').textContent='To '+data.to+(data.agent?' · your agent sends it from Gmail':'')
+  el('#mailFrame').hidden=!data.html
+  el('#mailFrame').srcdoc=data.html||''
+  el('#mailText').hidden=!data.text
+  el('#mailText').textContent=data.text||''
+  el('#sendMail').textContent=data.agent?'Leave it for your agent':'Send this email'
+  el('#sendMail').hidden=false
+  el('#mailStatus').textContent=''
+  mail.showModal()
+})
+el('#cancelMail').onclick=()=>mail.close()
+// The button was disabled while the preview opened, so the browser can't return to it.
+mail.onclose=()=>el('#email').focus()
+el('#sendMail').onclick=async()=>{
+  const button=el('#sendMail'), note=el('#mailStatus')
+  button.disabled=true
+  note.classList.remove('error')
+  note.textContent='Working…'
+  try {
+    const result=await control('bookmarkEmail',{confirm:token})
+    mail.close()
+    say(result.status==='accepted'?'Your email provider accepted the email.':'The email is waiting for your agent. Delivery history in Settings shows what the agent reports.')
+    await load()
+    // The button goes once nothing is new, and would take the keyboard's place with it.
+    if (el('#email').hidden) el('.chip').focus()
+  } catch(e) {
+    button.hidden=true
+    note.classList.add('error')
+    note.textContent=e.message
+  } finally {button.disabled=false}
+}
+
+columns(['2','3','4'].includes(recall('columns'))?recall('columns'):'3')
+layout(recall('layout')==='index'?'index':'grid')
+sortChoice()
+fetch('/routes').then(r=>r.ok?r.json():undefined).then(r=>{routes=r}).catch(()=>{}).finally(()=>load())
+</script>
+</body>
+</html>"##

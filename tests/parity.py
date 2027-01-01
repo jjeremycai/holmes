@@ -188,7 +188,8 @@ class Parity(unittest.TestCase):
                 body = response.read()
                 self.assertEqual(response.status, expected, body[:100])
                 self.assertEqual(response.getheader("Cache-Control"), "no-store")
-                return json.loads(body) if expected == 200 and path != "/" else body
+                self.policy = response.getheader("Content-Security-Policy")
+                return json.loads(body) if expected == 200 and path not in ("/", "/bookmarks") else body
             finally:
                 conn.close()
         return request
@@ -260,14 +261,17 @@ class Parity(unittest.TestCase):
         self.assertFalse((self.home / "delivery.json").exists())
         (self.home / "delivery.json").write_text(json.dumps(choices))
         legacy = request("/delivery")["choices"]
-        choices.update(publicUrl="", listenPort="4816", agent=False, agentBrief="", replyTo="")
+        choices.update(publicUrl="", listenPort="4816", agent=False, agentBrief="", replyTo="", emailProvider="")
         self.assertEqual(legacy, dict(choices, photon=False, photonUser="", linq=False, linqPhone=""))
         choices.update(agent=True, replyTo="agent@example.org", agentBrief="Draft only.",
                        publicUrl="https://example.org", listenPort="4907")
         choices.update(photon=True, photonUser="pho_usr_reader", linq=True, linqPhone="+12025550102")
-        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone", "replyTo", "listenPort", "publicUrl"):
+        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone", "replyTo", "listenPort", "publicUrl", "emailProvider"):
             request("/delivery", "POST", expected=400, data={**choices, key: "bad"})
         self.assertEqual(request("/delivery")["choices"], legacy)
+        for provider in ("cloudflare", "gmail", ""):
+            choices["emailProvider"] = provider
+            self.assertEqual(request("/delivery", "POST", data=choices)["choices"]["emailProvider"], provider)
         result = request("/delivery", "POST", data=choices)
         self.assertEqual(result["choices"], choices)
         self.assertEqual(request("/delivery"), result)
@@ -648,6 +652,22 @@ class Parity(unittest.TestCase):
                              capture_output=True, text=True, timeout=10)
         self.assertEqual(out.returncode, code, out.stderr)
         return out.stderr if code else out.stdout
+
+    def test_bookmarks_page(self):
+        request = self.settings()
+        page = request("/bookmarks", headers={}).decode()
+        self.assertIn('<a href="/bookmarks" aria-current="page">Bookmarks</a>', page)
+        self.assertIn('<a href="/bookmarks">Bookmarks</a>', request("/").decode())
+        self.assertNotIn("@HERO@", page)
+        self.assertNotIn("innerHTML", page)
+        # Pictures come from X alone, and nothing else loads from outside.
+        rules = dict(rule.strip().split(" ", 1) for rule in self.policy.split(";"))
+        self.assertEqual(rules["img-src"], "data: https://pbs.twimg.com")
+        self.assertEqual((rules["default-src"], rules["connect-src"], rules["frame-ancestors"]), ("'none'", "'self'", "'none'"))
+        request("/bookmarks", headers={"Host": "example.org"}, expected=403)
+        for headers in ({}, {"X-Holmes": "settings"}, dict(self.local, Origin="https://example.org")):
+            request("/control", "POST", headers, 403, {"action": "bookmarks"})
+        self.assertEqual(self.server.calls, [])
 
     def test_bookmarks_command(self):
         self.assertIn("not connected", self.run_holmes("bookmarks", "5", code=1))
