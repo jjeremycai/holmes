@@ -196,7 +196,7 @@ class Parity(unittest.TestCase):
     def test_local_settings(self):
         request = self.settings()
         page = request("/")
-        self.assertIn(b"X connections", page)
+        self.assertIn(b"How Holmes uses X", page)
         logo = base64.b64encode((ROOT / "assets/holmes.webp").read_bytes())
         self.assertTrue(b"data:image/webp;base64," + logo in page, "Run python3 assets/embed.py")
         self.assertEqual(request(), {"configured": False, "signedIn": False, "messageAccess": False,

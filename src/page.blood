@@ -148,9 +148,9 @@ button:disabled{cursor:default;opacity:.6}
 </header>
 <main>
 <section id="connections">
-<h2>X connections</h2>
-<form aria-label="X connections">
-<fieldset disabled aria-label="Connection preferences">
+<h2>How Holmes uses X</h2>
+<form aria-label="How Holmes uses X">
+<fieldset disabled aria-label="Browser or API for each task">
 <div class="task">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.4M3 12h.4M3 19h.4"/></svg>
 <div><b id="feed">Feed and notifications</b><p>Read your timeline and notifications. API covers mentions only.</p></div>
@@ -308,7 +308,7 @@ button:disabled{cursor:default;opacity:.6}
 <p>Use <code>feed</code> for digests. It cannot post. Use <code>read</code> separately for bookmarks or <code>post</code> for approved posts and messages. Use <code>dms</code> only with an agent you ask to read your messages. Keep <code>post</code> and <code>dms</code> out of scheduled routines. With Bookmark matches on, digests use <code>read</code> instead of <code>feed</code>.</p>
 </details>
 <details><summary>2. Schedule a digest</summary>
-<p>Save your X connections and instructions above. Open your agent’s scheduler<span class="aside"> (in Aside, Settings → Routines)</span>. Choose a schedule, enable the Holmes server from step 1 and paste this prompt. Browser tasks need the browser you chose above, signed in to X.</p>
+<p>Save how Holmes uses X and your instructions above. Open your agent’s scheduler<span class="aside"> (in Aside, Settings → Routines)</span>. Choose a schedule, enable the Holmes server from step 1 and paste this prompt. Browser tasks need the browser you chose above, signed in to X.</p>
 <pre id="routine"></pre><button class="secondary" id="copy">Copy routine prompt</button>
 <p>Test by asking the agent to list its tools and call <code>digest_read</code>. Turn on automatic delivery above if you want new digests sent.</p>
 </details>

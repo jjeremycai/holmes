@@ -25,7 +25,7 @@ priv fn valid_routes(r: Routes) -> bool {
 }
 
 priv fn configured(home: str) -> bool needs { std.sys.Fs } fails { Problem } {
-    std.sys.Fs.exists(std.path.join(home, "routes.json")) ?? fail problem("Cannot check X connection settings.")
+    std.sys.Fs.exists(std.path.join(home, "routes.json")) ?? fail problem("Cannot read the settings for how Holmes uses X.")
 }
 
 // An absent file preserves existing clients. Never infer permission to use
@@ -36,7 +36,7 @@ priv fn routes(home: str, mode: Mode) -> Routes needs { std.sys.Fs } fails { Pro
         if mode is .Feed { r.feed = "api" }
         return r
     }
-    let err = problem("Invalid routes.json. Check your X connection settings.")
+    let err = problem("Invalid routes.json. Check your settings for how Holmes uses X.")
     let raw = optional_file(std.path.join(home, "routes.json"), "")?
     let r = std.json.decode<Routes>(raw) ?? fail err
     if !valid_routes(r) { fail err }

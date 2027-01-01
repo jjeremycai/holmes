@@ -12,7 +12,7 @@ Use X through your agents. You get a digest instead of a feed, and you post with
 
 ![The Holmes settings page, with a choice of browser or API for the feed, bookmarks, posting and direct messages](assets/settings.webp)
 
-The settings page runs on your computer. Choose how Holmes reaches X for each task.
+The settings page runs on your computer. Pick browser or API for each task.
 
 The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. The agent still chooses the posts and writes the digest.
 
@@ -94,7 +94,7 @@ Skip API sign-in if all tasks use Browser. To use the API, sign in once on your 
 
 1. In the [X developer console](https://console.x.com), choose **Native App**. Use read access for the API feed. Enable **Read and write** if you want to post or bookmark.
 2. Add this callback URL exactly: `http://127.0.0.1:4815/callback`
-3. Paste the public client ID in **X connections**. Choose write access only if you want to post or bookmark. Select **Connect X**, then approve on X.
+3. Paste the public client ID under **How Holmes uses X**. Choose write access only if you want to post or bookmark. Select **Connect X**, then approve on X.
 
 For direct messages through the API, give the app **Read and write and Direct message** permission and choose direct message access too. Without write access, Holmes can read messages but not send them. A sign-in from before this option doesn't cover messages, so sign in again. In a terminal, use `./holmes login YOUR_CLIENT_ID`, with `--read-only` to leave out write access and `--dms` to add messages.
 
@@ -115,12 +115,12 @@ and design. I always want to see posts from @someone. No politics.
 
 > Set up Holmes for me. Run `/path/to/holmes/holmes setup` and follow the steps it prints.
 
-`setup` prints the MCP configuration with this install's paths, commands for Claude Code and Codex, and the steps for choosing connections, signing in, saving interests and scheduling. It changes nothing by itself. The agent then uses:
+`setup` prints the MCP configuration with this install's paths, commands for Claude Code and Codex, and the steps for choosing how Holmes uses X, signing in, saving interests and scheduling. It changes nothing by itself. The agent then uses:
 
 | Command | What it does |
 | --- | --- |
 | `holmes mcp [MODE]` | Prints the MCP configuration. Defaults to `feed`, or `read` when Bookmark matches is on. |
-| `holmes set feed=browser posting=api` | Saves connection choices. Also takes `bookmarks`, `messages`, `saves` and `browser`. |
+| `holmes set feed=browser posting=api` | Saves how Holmes uses X. Also takes `bookmarks`, `messages`, `saves` and `browser`. |
 | `holmes routine` | Prints the digest prompt to schedule. |
 
 These are commands, not MCP tools, so an agent reading X through Holmes can't use them to change its own access. You still create the X app and approve the sign-in. Use a different agent for setup than the one that reads your feed on a schedule.

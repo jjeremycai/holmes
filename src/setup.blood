@@ -91,7 +91,7 @@ priv fn setup_guide(home: str) -> str needs { std.sys.Fs, System } fails { Probl
     let interests = std.path.join(home, "interests.md")
     let written = if clean(optional_file(interests, "")?).is_empty() { "not written yet" } else { "written" }
     let out = "# Set up Holmes\n\nFor the user's local agent. Nothing here contacts X or changes a file until you run it.\n\n"
-    out.push("Connections: $choices\nX: $account\nInterests: $written\n\n")
+    out.push("How Holmes uses X: $choices\nX: $account\nInterests: $written\n\n")
     out.push("## 1. Add the digest server to yourself\n\nMerge this into your MCP configuration and keep the servers already there:\n\n```json\n$config```\n\n")
     out.push("Claude Code:\n\n    claude mcp add --scope user holmes-$mode -e $folder -- $binary $mode\n\n")
     out.push("Codex:\n\n    codex mcp add holmes-$mode --env $folder -- $binary $mode\n\n")
