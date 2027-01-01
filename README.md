@@ -1,4 +1,6 @@
-# ![Holmes, in red letters beside a hand holding a small vial of blood](assets/holmes.webp)
+# ![Holmes, in pixel art: a feed is scrolled, a post is bookmarked, a post is written and an email is sent](assets/demo.gif)
+
+<sub>An illustration, not a screen recording of the app.</sub>
 
 Use X through your agents. You get a digest instead of a feed, and you post without seeing how it did.
 
@@ -7,6 +9,10 @@ Use X through your agents. You get a digest instead of a feed, and you post with
 - **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks. You can also let each digest bookmark a few posts that match your interests. That's off until you turn it on.
 - **Message.** Ask an agent to read your DMs, or send one with the exact words and recipient you approve. X is moving DMs to encrypted X Chat, which Holmes can only reach through your browser.
 - **Notifications.** The browser covers the whole tab. The API only has mentions, and Holmes says so.
+
+![The Holmes settings page, with a choice of browser or API for the feed, bookmarks, posting and direct messages](assets/settings.webp)
+
+The settings page runs on your computer. Choose how Holmes reaches X for each task.
 
 The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. The agent still chooses the posts and writes the digest.
 
@@ -223,7 +229,7 @@ bun test ./tests
 python3 tests/parity.py
 ```
 
-After changing the banner or routine prompt, run `python3 assets/embed.py` before building.
+After changing `assets/holmes.webp` or the routine prompt, run `python3 assets/embed.py` before building.
 
 The original local TypeScript implementation lives in `tests/reference`. The integration suite compares MCP messages and uses a temporary build with a local HTTPS server for X requests. It creates disposable homes and uses no real X account.
 

@@ -14,7 +14,7 @@ body{margin:auto;min-height:100vh;min-height:100svh;display:flex;flex-direction:
 footer,.task,.pair,.device,.notice{display:flex;align-items:center}
 footer{justify-content:space-between;gap:14px}
 header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:22px 0;border-bottom:1px solid var(--line)}
-/* Two windows onto the same 2172 x 724 artwork used in the README. The fingers reach between the H's serifs, so each is clipped. */
+/* Two windows onto the same 2172 x 724 artwork. The fingers reach between the H's serifs, so each is clipped. */
 .art{display:block;overflow:hidden;height:auto;stroke:none}
 .wordmark{width:min(130px,40vw)}
 .hand{width:min(106px,38vw);margin:auto auto 0}
