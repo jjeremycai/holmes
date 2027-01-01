@@ -16,6 +16,14 @@ priv fn quoted(text: str) -> str {
     "'${text.replace("'", "'\\''")}'"
 }
 
+// Grok Bot starts command servers on its own cloud computer, never on the
+// user's, so it needs its own copy of Holmes. The settings page shows this too.
+priv const GROK_BOT_REQUEST: str = "Install Holmes on your own cloud computer, not on mine. Follow the Grok Bot steps at https://github.com/jjeremycai/holmes#use-it-with-grok-bot, then run /workspace/holmes/holmes setup and follow what it prints. Add only the digest server. Let me sign in to X myself."
+
+priv fn argument(text: str) -> str {
+    if text.contains(" ") || text.contains("'") || text.contains("\"") { quoted(text) } else { text.clone() }
+}
+
 // An agent starts the server from its own folder, so a relative home would move.
 priv fn check_home(home: str) fails { Problem } {
     if !home.starts_with("/") { fail problem("Set HOLMES_HOME to an absolute path.") }
@@ -38,7 +46,7 @@ priv fn describe(r: Routes) -> str {
 }
 
 priv fn choose(home: str, changes: [str]) -> str needs { std.sys.Fs, System } fails { Problem } {
-    let err = problem("Use feed, bookmarks, posting or messages with =browser or =api, saves with =on or =off, and browser with =aside, =playwright, =chrome-devtools, =agent-browser or =other.")
+    let err = problem("Use feed, bookmarks, posting or messages with =browser or =api, saves with =on or =off, and browser with =aside, =playwright, =chrome-devtools, =agent-browser, =grok-bot or =other.")
     if changes.len() == 0 { fail err }
     let r = routes(home, .Read)?
     for change in changes {
@@ -87,6 +95,7 @@ priv fn setup_guide(home: str) -> str needs { std.sys.Fs, System } fails { Probl
     out.push("## 1. Add the digest server to yourself\n\nMerge this into your MCP configuration and keep the servers already there:\n\n```json\n$config```\n\n")
     out.push("Claude Code:\n\n    claude mcp add --scope user holmes-$mode -e $folder -- $binary $mode\n\n")
     out.push("Codex:\n\n    codex mcp add holmes-$mode --env $folder -- $binary $mode\n\n")
+    out.push("Grok Bot, only if this copy is on Grok Bot's own computer. It can't start a copy on the user's computer. Add it yourself, or the user can under Connect apps > Add a custom connector, with the type Command:\n\n    Name: holmes-$mode\n    Command: /usr/bin/env\n    Arguments: ${argument("HOLMES_HOME=$home")} ${argument(executable()?)} $mode\n\nEvery Bot on the account can use this server and read its files. Sign in with --read-only, and leave out the `post` and `dms` servers.\n\n")
     out.push("Reconnect, then call `digest_read` to check it works.\n\n")
     out.push("## 2. Ask the user how to reach X\n\nBrowser uses a browser signed in to X. API costs money. Tell them this before they choose Browser:\n\n> $BROWSER_WARNING\n>\n> $X_GUIDELINES\n\nSave their answers, for example:\n\n    $run set feed=browser bookmarks=browser posting=browser browser=aside\n\n")
     out.push("`browser` names the tool you use to control the browser: $BROWSER_NAMES. Run setup again after saving to see its steps.\n\n")

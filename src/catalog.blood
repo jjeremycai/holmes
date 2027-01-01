@@ -7,13 +7,13 @@ priv fn catalog(mode: Mode, extra: Options = Options { custom: false, saves: fal
     if mode is .Post {
         tools.push(mcp.Tool.new(
             "x_post",
-            if custom { "Only use the exact post the user approved. API publishes immediately. Browser returns a draft for manual submission. Never retry an unconfirmed post." } else { "Publish a post on X right away, under the user's name. Use only when the user asked for this post, with the exact words they approved. X only accepts replies to people who mentioned or quoted the user. Never retry a post that was not confirmed." },
+            if custom { "Only use the exact post the user approved. API publishes immediately. Browser returns a draft for manual submission. Never retry an unconfirmed post, with this or any other X tool." } else { "Publish a post on X right away, under the user's name. Use only when the user asked for this post, with the exact words they approved. X only accepts replies to people who mentioned or quoted the user. Never retry a post that was not confirmed." },
             mcp.Schema.parse(r#"{"type":"object","$schema":"https://json-schema.org/draft/2020-12/schema","properties":{"text":{"type":"string","minLength":1,"maxLength":25000},"replyTo":{"description":"URL or ID of the post to reply to","type":"string"}},"required":["text"]}"#)?
         ).with_title("Post to X").with_annotations(.{ read_only_hint: .Some(false), destructive_hint: .Some(true), idempotent_hint: .Some(false), open_world_hint: .Some(true) }))
         if custom {
             tools.push(mcp.Tool.new(
                 "x_dm",
-                "Only use the exact message and recipient the user approved. API sends immediately. Browser returns instructions for the user to send it. Never retry an unconfirmed message.",
+                "Only use the exact message and recipient the user approved. API sends immediately. Browser returns instructions for the user to send it. Never retry an unconfirmed message, with this or any other X tool.",
                 mcp.Schema.parse(r#"{"type":"object","properties":{"to":{"type":"string","description":"The recipient's X username"},"text":{"type":"string","minLength":1,"maxLength":10000}},"required":["to","text"]}"#)?
             ).with_title("Send a direct message").with_annotations(.{ read_only_hint: .Some(false), destructive_hint: .Some(true), idempotent_hint: .Some(false), open_world_hint: .Some(true) }))
         }

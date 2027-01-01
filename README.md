@@ -10,7 +10,7 @@ Use X through your agents. You get a digest instead of a feed, and you post with
 
 The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. The agent still chooses the posts and writes the digest.
 
-It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can use it. By default everything stays in one folder on your computer.
+It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can use it. [Grok Bot](#use-it-with-grok-bot) is one of them, and you don't need it. By default everything stays in one folder on your computer.
 
 > [!WARNING]
 > **Browser mode can get your X account permanently suspended.** [X's developer guidelines](https://github.com/xdevplatform/docs/blob/main/developer-guidelines.mdx) say non-API automation, including browser automation, results in permanent suspension. The API is the route X permits. A browser signed in to X can also post and send messages, even when your agent only has the Holmes read server.
@@ -39,6 +39,7 @@ Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25).
 
 ```sh
 # From the root of this checkout
+blood pkg fetch
 blood build -o holmes
 # For the control panel and agent replies, install Bun and both dependency sets
 bun install --frozen-lockfile
@@ -66,6 +67,7 @@ Open **Holmes** from Applications, or run `./holmes settings` and open [the cont
 | [Playwright MCP](https://github.com/microsoft/playwright/tree/main/packages/extension#readme) | Your signed-in Chrome, through Microsoft's Playwright Extension. You choose the tabs and approve each connection. It can still read cookies from the whole profile, and Microsoft says it is not a security boundary. |
 | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/advanced-usage.md#user-data-directory) | A separate Chrome profile signed in only to X. Attaching it to your normal profile would expose every open window. |
 | [agent-browser](https://agent-browser.dev/sessions) | A separate profile signed in only to X, in its own copy of Chrome. |
+| [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) | The browser on Grok Bot's own cloud computer, signed in to X there. Only for a Holmes [installed on that computer](#use-it-with-grok-bot). |
 | Another browser | Any agent that runs local MCP servers and controls a browser signed in to X, such as Browser Use, Claude in Chrome, ChatGPT in Chrome or Grok's built-in browser. |
 
 The separate profiles live in `~/.holmes/browsers`. Delete a profile's folder to remove its X sign-in from this computer.
@@ -127,6 +129,51 @@ These are commands, not MCP tools, so an agent reading X through Holmes can't us
 | `/path/to/holmes/holmes post` | Post to X, including replies. After you save settings, send direct messages too. It cannot read anything. Give this only to an agent you talk to directly and have it ask before each post. |
 
 Existing Bun setups can keep running `bun /path/to/holmes/src/cli.ts read` or `post` after building the binary. The launcher forwards to the native server. Your existing interests, sign-in and digests stay in the same folder.
+
+### Use it with Grok Bot
+
+Skip this if you use another agent. Holmes works the same without Grok Bot.
+
+[Grok Bot already searches and reads public X posts](https://docs.grok.com/grok-bot/computer-and-apps#search-and-read-x), read-only and without your X account. Its optional X plugin signs in as you for your home timeline, bookmarks and DMs, and needs X API credits. So Grok Bot can reach most of X without Holmes. Holmes adds the digest itself: your written interests, a memory of past digests, no like or follower counts, and the same setup in any other agent. Use Grok Bot's own search for public posts, and don't read the same timeline through both.
+
+Grok Bot [starts local MCP servers on its own cloud computer](https://docs.grok.com/grok-bot/mcp#transports), not on yours. It needs its own copy of Holmes there, with separate settings, digests and X sign-in. Paste this to a Bot:
+
+> Install Holmes on your own cloud computer, not on mine. Follow the Grok Bot steps at https://github.com/jjeremycai/holmes#use-it-with-grok-bot, then run /workspace/holmes/holmes setup and follow what it prints. Add only the digest server. Let me sign in to X myself.
+
+The Bot runs these commands on its computer, which is Debian Linux:
+
+```sh
+set -e
+sudo apt-get update
+sudo apt-get install -y ca-certificates clang curl git libcurl4-openssl-dev libssl-dev
+case "$(uname -m)" in x86_64) arch=x86_64 ;; *) arch=arm64 ;; esac
+mkdir -p /workspace/blood && cd /workspace/blood
+base=https://github.com/anomalyco/blood/releases/download/v0.0.25
+curl -fsSLO "$base/blood-0.0.25-linux-$arch.tar.gz"
+curl -fsSLO "$base/SHA256SUMS.txt"
+sha256sum --ignore-missing -c SHA256SUMS.txt
+tar xzf "blood-0.0.25-linux-$arch.tar.gz"
+git clone https://github.com/jjeremycai/holmes /workspace/holmes
+cd /workspace/holmes
+/workspace/blood/blood pkg fetch
+/workspace/blood/blood build -o holmes
+./holmes setup
+```
+
+`setup` prints the exact entry for this copy. Add it under **Connect apps > Add a custom connector** with the type **Command**, or let the Bot add it:
+
+| Field | Value |
+| --- | --- |
+| Name | `holmes-feed` |
+| Command | `/usr/bin/env` |
+| Arguments | `HOLMES_HOME=/home/YOU/.holmes /workspace/holmes/holmes feed` |
+
+To sign in to X, open the Bot's computer and take control. For the API, open the approval link in that computer's browser, because the callback goes to that computer. For **Browser**, sign in to X there and choose **Grok Bot** as the browser. Then ask the Bot to make a routine from `holmes routine`. Routines run while your own computer is off.
+
+- **Every Bot on your account shares that computer**, including its files, its browser and any command server you add. Separate Bots don't keep reading and posting apart. Sign in with `--read-only`, so X itself refuses posts made with that sign-in, and leave `post` and `dms` out. A browser signed in to X can still post.
+- **Bots have a command line**, so the sandbox warning under [Safety](#safety) applies. Your X sign-in is a file they can read.
+- **Updates remove installed packages.** Files in `/workspace` and the home folder stay. If Holmes stops starting, run the `apt-get` lines again.
+- If you [host Holmes yourself](#run-it-somewhere-else), choose **Remote HTTPS** instead. Enter its URL and an `Authorization` header with your key. Never put Holmes on a public address without a key.
 
 ### 4. Schedule the digest
 

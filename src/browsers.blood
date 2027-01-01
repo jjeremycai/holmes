@@ -4,7 +4,7 @@ namespace holmes
 // see and which tool the browser instructions name.
 priv const BROWSER_WARNING: str = "X’s developer guidelines say non-API automation, including browser automation, results in permanent suspension. The API is the route X permits. A browser signed in to X can also post and send messages, even when your agent only has the Holmes read server."
 priv const X_GUIDELINES: str = "https://github.com/xdevplatform/docs/blob/main/developer-guidelines.mdx"
-priv const BROWSER_NAMES: str = "aside, playwright, chrome-devtools, agent-browser or other"
+priv const BROWSER_NAMES: str = "aside, playwright, chrome-devtools, agent-browser, grok-bot or other"
 
 @derive(std.Json)
 priv struct Step { text: str, code: str = "" }
@@ -12,7 +12,7 @@ priv struct Step { text: str, code: str = "" }
 priv struct Browser { id: str, name: str, guide: str, steps: Vec<Step> }
 
 priv fn valid_browser(id: str) -> bool {
-    id == "aside" || id == "playwright" || id == "chrome-devtools" || id == "agent-browser" || id == "other"
+    id == "aside" || id == "playwright" || id == "chrome-devtools" || id == "agent-browser" || id == "grok-bot" || id == "other"
 }
 
 priv fn step(text: str, code: str = "") -> Step { Step { text: text.clone(), code: code.clone() } }
@@ -53,6 +53,12 @@ priv fn browser_setup(id: str, home: str) -> Browser fails { Problem } {
             "{\n  \"mcpServers\": {\n    \"agent-browser\": {\n      \"command\": \"agent-browser\",\n      \"args\": [\"mcp\"],\n      \"env\": {\n        \"AGENT_BROWSER_SESSION\": \"holmes-x\",\n        \"AGENT_BROWSER_PROFILE\": $folder,\n        \"AGENT_BROWSER_HEADED\": \"1\",\n        \"AGENT_BROWSER_CONTENT_BOUNDARIES\": \"1\"\n      }\n    }\n  }\n}"))
         return Browser { id: id.clone(), name: "agent-browser", guide: "https://agent-browser.dev/sessions", steps: move steps }
     }
+    if id == "grok-bot" {
+        steps.push(step("Choose this only if Grok Bot is the agent using Holmes. Its browser runs on its own cloud computer, so Holmes has to be installed there too."))
+        steps.push(step("In Grok Bot, open the computer, take control and sign in to X yourself. Every Bot on your account shares that sign-in."))
+        steps.push(step("When a Bot has a post or message ready, take control again, check it and press Post or Send yourself."))
+        return Browser { id: id.clone(), name: "Grok Bot", guide: "https://docs.grok.com/grok-bot/computer-and-apps", steps: move steps }
+    }
     if id != "other" { fail problem("Choose $BROWSER_NAMES for the browser.") }
     steps.push(step("Use an agent that can control a browser and run local MCP servers. Browser Use, Claude in Chrome, ChatGPT in Chrome and Grok’s built-in browser are options."))
     steps.push(step("Sign in to X yourself in the browser it controls. A separate profile signed in only to X exposes the least."))
@@ -62,7 +68,7 @@ priv fn browser_setup(id: str, home: str) -> Browser fails { Problem } {
 
 priv fn browser_list(home: str) -> str fails { Problem } {
     let all: Vec<Browser> = []
-    for id in ["aside", "playwright", "chrome-devtools", "agent-browser", "other"] {
+    for id in ["aside", "playwright", "chrome-devtools", "agent-browser", "grok-bot", "other"] {
         all.push(browser_setup(id, home)?)
     }
     std.json.encode(all)
@@ -76,6 +82,8 @@ priv fn browser_rule(id: str) -> str {
         "Use only the Chrome DevTools browser tools, in the X tab of their own Chrome profile. Leave other tabs alone and never read cookies. If those tools are missing, say so and don't use another browser."
     } else if id == "agent-browser" {
         "Use only agent-browser, in the X tab of its holmes-x session. Leave other tabs alone and never read cookies. If it is missing, say so and don't use another browser."
+    } else if id == "grok-bot" {
+        "Use only the browser on your own Grok Bot computer, in its X tab. Leave other tabs alone and never read cookies. If you aren't Grok Bot or that browser isn't signed in to X, say so and don't use another browser."
     } else if id == "other" {
         "Use only the browser the user signed in to X for you, in its X tab. Leave other tabs alone and never read cookies."
     } else {
@@ -84,7 +92,7 @@ priv fn browser_rule(id: str) -> str {
 }
 
 test "every browser has steps and its own instructions" {
-    for id in ["aside", "playwright", "chrome-devtools", "agent-browser", "other"] {
+    for id in ["aside", "playwright", "chrome-devtools", "agent-browser", "grok-bot", "other"] {
         assert valid_browser(id)
         assert browser_setup(id, "/demo")?.steps.len() >= 2
     }
