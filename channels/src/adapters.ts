@@ -28,6 +28,36 @@ export function channels(env: Env): Channel[] {
   return names as Channel[]
 }
 
+export function parseHttpsWorkerUrl(raw: string | undefined): string {
+  const value = raw?.trim().replace(/\/+$/, "") ?? ""
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch {
+    throw new Error("Missing or invalid HOLMES_EMAIL_WORKER_URL")
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash ||
+    value.length > 512 ||
+    !host ||
+    host === "localhost" ||
+    host === "[::1]" ||
+    host.startsWith("127.") ||
+    host.startsWith("10.") ||
+    host.startsWith("192.168.") ||
+    host.startsWith("169.254.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    throw new Error("Missing or invalid HOLMES_EMAIL_WORKER_URL")
+  }
+  return value
+}
+
 export function parseEmailFrom(raw: string | undefined, sender = DEFAULT_SENDER) {
   const value = raw?.trim()
   if (!value) throw new Error("Missing or invalid HOLMES_EMAIL_FROM")
@@ -54,7 +84,19 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
     const address = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
     const { from } = parseEmailFrom(env.HOLMES_EMAIL_FROM, persona)
     const to = required("HOLMES_EMAIL_TO", address)
-    const key = required("RESEND_API_KEY")
+    const provider =
+      env.HOLMES_EMAIL_PROVIDER?.trim() ||
+      (env.HOLMES_EMAIL_WORKER_URL?.trim() ? "cloudflare" : "resend")
+    if (provider !== "resend" && provider !== "cloudflare") {
+      throw new Error("Missing or invalid HOLMES_EMAIL_PROVIDER")
+    }
+    const useCloudflare = provider === "cloudflare"
+    const baseUrl = useCloudflare
+      ? (loopback ?? parseHttpsWorkerUrl(env.HOLMES_EMAIL_WORKER_URL))
+      : (loopback ?? "https://api.resend.com")
+    const key = useCloudflare
+      ? required("HOLMES_EMAIL_WORKER_KEY", /^\S{16,4096}$/)
+      : required("RESEND_API_KEY")
     const reply_to = env.HOLMES_REPLY_TO ? required("HOLMES_REPLY_TO", address) : undefined
     return {
       channel,
@@ -62,7 +104,7 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
       async send(text, digestId) {
         if (!digestId || !/^\d{4}-\d{2}-\d{2}-\d{6}$/.test(digestId))
           throw new Error("Missing digest date")
-        const response = await fetch((loopback ?? "https://api.resend.com") + "/emails", {
+        const response = await fetch(baseUrl + "/emails", {
           method: "POST",
           redirect: "error",
           signal: AbortSignal.timeout(15000),

@@ -41,8 +41,20 @@ export async function deliveryEnv(home: string, env: Env): Promise<Env> {
   const names: Channel[] = []
   if (Object.hasOwn(config, "sender") && typeof config.sender !== "string")
     throw new Error("Invalid delivery settings")
+  if (Object.hasOwn(config, "emailProvider") && typeof config.emailProvider !== "string")
+    throw new Error("Invalid delivery settings")
+  if (Object.hasOwn(config, "emailWorkerUrl") && typeof config.emailWorkerUrl !== "string")
+    throw new Error("Invalid delivery settings")
   const result = { ...env }
   if (config.sender?.trim()) result.HOLMES_SENDER_NAME = config.sender.trim()
+  if (config.email) {
+    if (config.emailProvider === "cloudflare") {
+      result.HOLMES_EMAIL_PROVIDER = "cloudflare"
+      result.HOLMES_EMAIL_WORKER_URL = config.emailWorkerUrl?.trim() ?? ""
+    } else if (config.emailProvider === "resend") {
+      result.HOLMES_EMAIL_PROVIDER = "resend"
+    }
+  }
   for (const name of Object.keys(targets) as Channel[]) {
     // Pre-existing settings have neither of the new providers enabled.
     if ((name === "photon" || name === "linq") && !Object.hasOwn(config, name)) continue

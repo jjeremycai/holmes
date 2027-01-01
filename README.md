@@ -207,9 +207,33 @@ For **browser reads**, give your signed-in agent only `read` and schedule [the o
 
 ### 5. Deliver the digest
 
-Open **Digest delivery**. Outgoing digests come from **Billy** by default (`Billy <address>` by email and `Billy for Holmes · YYYY-MM-DD HH:MM` in chat and text); change **Sender name** or set `HOLMES_SENDER_NAME` to override it. Choose email, Telegram, Slack, Twilio SMS, Photon or Linq. Save each provider’s credentials and your destinations, then select **Test connection**. Each enabled service gets a copy. Preview a saved digest or enable automatic delivery for future digests.
+Open **Digest delivery**. Outgoing digests come from **Billy** by default (`Billy <address>` by email and `Billy for Holmes · YYYY-MM-DD HH:MM` in chat and text); change **Sender name** or set `HOLMES_SENDER_NAME` to override it. Choose email (through Resend or your own [Cloudflare Email Worker](#optional-cloudflare-workers)), Telegram, Slack, Twilio SMS, Photon or Linq. Save each provider’s credentials and your destinations, then select **Test connection**. Each enabled service gets a copy. Preview a saved digest or enable automatic delivery for future digests.
 
 For chat replies, register the webhook URLs with each provider and start the local listener. For email replies, enable **Let an agent handle replies** and enter a mailbox your agent can read. Set up the replies routine under **Connect an agent**. See [channel setup](channels/README.md) for access checks, forwarding and optional CLI operation.
+
+## Optional Cloudflare Workers
+
+Everything in Holmes works locally without deploying anything. Two small Workers in [`workers/`](workers/) add a hosted private bookmarks page and Resend-free digest email on your own Cloudflare account:
+
+### 1. Bookmarks library (`workers/bookmarks`)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jjeremycai/holmes/tree/main/workers/bookmarks)
+
+Stores the bookmarks Holmes and Billy save (from the X API, Browser handoffs or Agent `bookmark_record` write-backs) in a Cloudflare D1 database and serves a private, searchable web library of them.
+
+- **Privacy.** Refuses every request until `HOLMES_LIBRARY_KEY` (16+ characters, e.g. `openssl rand -hex 32`, prompted during one-click deploy) is set. API pushes require `Authorization: Bearer <HOLMES_LIBRARY_KEY>`; opening the page in a browser prompts for the same key and stores an `HttpOnly`, `SameSite=Strict` session cookie. You can also place Cloudflare Access in front of the Worker domain.
+- **What it costs.** Runs on the **Workers Free** plan (100,000 Worker requests/day, 5M D1 rows read/day, 100,000 D1 rows written/day, 5 GB storage). The deploy button automatically provisions the `DB` D1 database and runs [`migrations/0001_bookmarks.sql`](workers/bookmarks/migrations/0001_bookmarks.sql).
+- **Point Holmes at it.** In the local console, open **Digests and bookmarks → Hosted bookmarks library (Cloudflare)**, enter your Worker URL and `HOLMES_LIBRARY_KEY` (or click **Generate key** before deploying), and choose **Save library**. New bookmarks push automatically, **Open library ↗** opens the page, and **Sync now** pushes and pulls bookmarks between devices (useful between your Mac and Grok Bot). Or set `HOLMES_LIBRARY_URL` and `HOLMES_LIBRARY_KEY` in the environment.
+
+### 2. Email sending (`workers/email`)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jjeremycai/holmes/tree/main/workers/email)
+
+Sends digest emails through Cloudflare Email Service's native `send_email` Worker binding (`EMAIL`) instead of Resend, keeping `Billy <address>` as the default sender, `Holmes · YYYY-MM-DD` subjects, `Reply-To`, local SQLite delivery records and no-auto-resend rules.
+
+- **Setup & privacy.** Your sending domain must use Cloudflare DNS and have Email Sending enabled (**Compute → Email Service → Email Sending → Onboard Domain**, or `npx wrangler email sending enable yourdomain.com`). Set `HOLMES_EMAIL_KEY` (`openssl rand -hex 32`) when prompted during deploy; unauthenticated requests are rejected.
+- **What it costs.** On **Workers Free**, Cloudflare Email Sending is free to [verified destination addresses](https://developers.cloudflare.com/email-service/platform/pricing/) on your Cloudflare account (ideal when sending digests to yourself). On **Workers Paid** ($5/month), 3,000 outbound emails/month to any address are included ($0.35 per 1,000 after), and verified-destination sends do not count against the quota.
+- **Point Holmes at it.** In **Digest delivery → Email**, choose **Cloudflare Email Worker** under **Email provider**, enter your Worker URL, `Sender email` (`digest@yourdomain.com`) and `Email Worker secret` (`HOLMES_EMAIL_KEY`), click **Save credentials**, then **Save delivery** and **Test connection**. For CLI/environment deployments (`HOLMES_CHANNELS=email`), set `HOLMES_EMAIL_WORKER_URL`, `HOLMES_EMAIL_WORKER_KEY`, `HOLMES_EMAIL_FROM` and `HOLMES_EMAIL_TO`.
 
 ## Safety
 

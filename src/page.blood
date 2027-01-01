@@ -263,7 +263,28 @@ button:disabled{cursor:default;opacity:.6}
 <div class="row"><h3>Saved digests</h3><span class="badge" id="digestCount"></span></div>
 <div id="digestList"><p class="notes">Loading…</p></div>
 </div>
-<div class="actions"><button class="secondary" type="button" id="refreshSaved">Refresh</button></div>
+<div class="actions">
+<button class="secondary" type="button" id="refreshSaved">Refresh</button>
+<a class="secondary" id="openLibrary" target="_blank" rel="noopener noreferrer" style="text-decoration:none;font-size:13px;padding:7px 11px" hidden>Open library ↗</a>
+<button class="secondary" type="button" id="quickSyncLibrary" hidden>Sync library</button>
+</div>
+<details id="libraryDetails"><summary>Hosted bookmarks library (Cloudflare)</summary>
+<p>Push saved bookmarks to your own private Cloudflare Worker and D1 library, or sync between devices through it.</p>
+<div class="entry"><label for="libraryUrl">Library Worker URL</label>
+<input id="libraryUrl" type="url" maxlength="512" autocomplete="off" placeholder="https://holmes-bookmarks.example.workers.dev"></div>
+<div class="entry"><label for="libraryKey">Library secret key</label>
+<input id="libraryKey" type="password" maxlength="4096" autocomplete="new-password" placeholder="HOLMES_LIBRARY_KEY (at least 16 characters)">
+<small id="libraryEnvNote" hidden>Configured from <code>HOLMES_LIBRARY_URL</code> in the environment.</small></div>
+<label class="checkline"><input type="checkbox" id="libraryAuto" checked> Push new bookmarks automatically</label>
+<div class="actions">
+<button class="secondary" type="button" id="saveLibrary">Save library</button>
+<button class="secondary" type="button" id="genLibraryKey">Generate key</button>
+<button class="secondary" type="button" id="testLibrary">Test connection</button>
+<button class="secondary" type="button" id="syncLibrary">Sync now</button>
+<button type="button" id="forgetLibrary" hidden>Forget key</button>
+</div>
+<span class="result" id="libraryResult" role="status"></span>
+</details>
 <details id="syncDetails"><summary>Sync with another Holmes folder</summary>
 <p>When Billy runs on another computer (such as Grok Bot’s cloud Linux machine), export a JSON bundle here to send your choices to Billy, or paste Billy’s <code>holmes export</code> output to bring digests and bookmarks back.</p>
 <div class="entry"><textarea id="syncBox" rows="3" placeholder="Paste JSON from holmes export, or choose Export sync JSON"></textarea></div>
@@ -448,9 +469,9 @@ el('#defaults').onclick = () => {
 form.onsubmit = event => {event.preventDefault(); sync(true)}
 sync(false)
 const connectors = [
-  ['email','Email','Send through Resend using a verified domain.',
+  ['email','Email','Send through Resend or your Cloudflare Email Worker using a verified domain.',
     [['address','Recipient email','email','you@example.com']],
-    {HOLMES_EMAIL_FROM:'Sender email',RESEND_API_KEY:'Resend API key'}],
+    {HOLMES_EMAIL_FROM:'Sender email',RESEND_API_KEY:'Resend API key',HOLMES_EMAIL_WORKER_KEY:'Email Worker secret'}],
   ['telegram','Telegram','Start a private chat with your bot. Register the webhook with the same secret token.',
     [['chat','Private chat ID','text','123456789']],
     {TELEGRAM_BOT_TOKEN:'Bot token',TELEGRAM_WEBHOOK_SECRET_TOKEN:'Webhook secret token'}],
@@ -493,10 +514,27 @@ for (const [id,name,hint,inputs,keys] of connectors) {
     const field = makeNode(entry,'input')
     Object.assign(field,{type,id:key,placeholder:example,maxLength:254,autocomplete:'off'})
   }
-  makeNode(panel,'p',hint,'subtle')
+  if (id === 'email') {
+    const provEntry = makeNode(panel,'div','','entry')
+    makeNode(provEntry,'label','Email provider').htmlFor = 'emailProvider'
+    const sel = makeNode(provEntry,'select')
+    sel.id = 'emailProvider'
+    sel.style.marginLeft = '0'
+    sel.style.width = '100%'
+    makeNode(sel,'option','Resend').value = ''
+    makeNode(sel,'option','Cloudflare Email Worker').value = 'cloudflare'
+    const workerEntry = makeNode(panel,'div','','entry')
+    workerEntry.id = 'emailWorkerUrlEntry'
+    workerEntry.hidden = true
+    makeNode(workerEntry,'label','Email Worker URL').htmlFor = 'emailWorkerUrl'
+    const workerField = makeNode(workerEntry,'input')
+    Object.assign(workerField,{type:'url',id:'emailWorkerUrl',placeholder:'https://holmes-email.example.workers.dev',maxLength:512,autocomplete:'off'})
+  }
+  makeNode(panel,'p',hint,'subtle').id = id + 'Hint'
   const box = makeNode(panel,'div','','secrets')
   for (const [key,caption] of Object.entries(keys)) {
     const entry = makeNode(box,'div','','entry')
+    entry.id = key + 'Entry'
     makeNode(entry,'label',caption).htmlFor = key
     const field = makeNode(entry,'input')
     Object.assign(field,{type:'password',id:key,autocomplete:'new-password',maxLength:4096,placeholder:'Enter '+caption.toLowerCase()})
@@ -573,6 +611,60 @@ async function loadActivity() {
   }
 }
 el('#refreshSaved').onclick = loadActivity
+function applyLibrary(view) {
+  el('#libraryUrl').value = view.url || ''
+  el('#libraryAuto').checked = view.autoPush !== false
+  el('#libraryKey').value = ''
+  el('#libraryKey').placeholder = view.hasKey ? 'Saved · enter to replace' : 'HOLMES_LIBRARY_KEY (at least 16 characters)'
+  const locked = !!view.envOverride
+  el('#libraryUrl').disabled = el('#libraryKey').disabled = el('#libraryAuto').disabled = el('#saveLibrary').disabled = el('#genLibraryKey').disabled = locked
+  el('#libraryEnvNote').hidden = !locked
+  el('#forgetLibrary').hidden = locked || !view.hasKey
+  const ready = !!view.url && !!view.hasKey
+  el('#openLibrary').hidden = !view.url
+  if (view.url) el('#openLibrary').href = view.url
+  el('#quickSyncLibrary').hidden = !ready
+  if (view.message) feedback(el('#libraryResult'), view.message)
+}
+async function loadLibrary() {
+  try { applyLibrary(await request('library')) }
+  catch (e) { feedback(el('#libraryResult'), e.message, true) }
+}
+async function libraryAction(action) {
+  const status = el('#libraryResult')
+  feedback(status, 'Working…')
+  try {
+    const view = await request('library', {
+      action,
+      url: el('#libraryUrl').value.trim(),
+      key: el('#libraryKey').value.trim(),
+      autoPush: el('#libraryAuto').checked
+    })
+    applyLibrary(view)
+    if (action === 'sync') await loadActivity()
+  } catch (e) { feedback(status, e.message, true) }
+}
+el('#saveLibrary').onclick = () => libraryAction('save')
+el('#testLibrary').onclick = () => libraryAction('test')
+el('#syncLibrary').onclick = () => libraryAction('sync')
+el('#quickSyncLibrary').onclick = async () => {
+  await libraryAction('sync')
+  el('#libraryDetails').open = true
+}
+el('#forgetLibrary').onclick = () => libraryAction('forget')
+el('#genLibraryKey').onclick = async () => {
+  const bytes = new Uint8Array(32)
+  crypto.getRandomValues(bytes)
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('')
+  el('#libraryKey').value = hex
+  try {
+    await navigator.clipboard.writeText(hex)
+    feedback(el('#libraryResult'), 'Generated 64-character key and copied to clipboard. Use the same key as HOLMES_LIBRARY_KEY in Cloudflare, then choose Save library.')
+  } catch {
+    el('#libraryKey').type = 'text'
+    feedback(el('#libraryResult'), 'Generated key above. Copy it into HOLMES_LIBRARY_KEY in Cloudflare, then choose Save library.')
+  }
+}
 el('#exportSync').onclick = async () => {
   const status = el('#syncResult')
   try {
@@ -602,7 +694,7 @@ const deliveryForm = el('#deliveryForm')
 let originalText, delivery
 function readChoices() {
   const choices = {agent:el('#agent').checked}
-  for(const key of ['sender','agentBrief','replyTo','listenPort','publicUrl']) choices[key] = el('#'+key).value.trim()
+  for(const key of ['sender','emailProvider','emailWorkerUrl','agentBrief','replyTo','listenPort','publicUrl']) choices[key] = el('#'+key).value.trim()
   for (const [id,,,inputs] of connectors) {
     choices[id] = el('#'+id).checked
     for (const [key] of inputs) choices[key] = el('#'+key).value.trim()
@@ -611,9 +703,19 @@ function readChoices() {
 }
 function showSetup() {
   const choices = readChoices()
+  const cfEmail = choices.emailProvider === 'cloudflare'
   el('#agentOptions').hidden=!choices.agent
   el('#mailAgent').hidden=!choices.email
   el('#replyTo').disabled=!choices.agent||!choices.email
+  el('#emailProvider').disabled=!choices.email
+  el('#emailWorkerUrlEntry').hidden=!cfEmail
+  el('#emailWorkerUrl').disabled=!choices.email||!cfEmail
+  el('#emailWorkerUrl').required=choices.email&&cfEmail
+  el('#RESEND_API_KEYEntry').hidden=cfEmail
+  el('#HOLMES_EMAIL_WORKER_KEYEntry').hidden=!cfEmail
+  el('#emailHint').textContent = cfEmail
+    ? 'Send through your Cloudflare Email Worker using a domain onboarded to Cloudflare Email Sending.'
+    : 'Send through Resend using a verified domain.'
   const base=choices.publicUrl.replace(/\/+$/,'')
   el('#urls').textContent=connectors.filter(([id])=>choices[id]&&id!=='email')
     .map(([id,name])=>name+'   '+base+'/webhooks/'+id).join('\n') || 'Enable a chat service to see its URL.'
@@ -625,15 +727,20 @@ function showSetup() {
       el('#'+key).disabled = !active
       el('#'+key).required = active
     }
-    const missing=Object.keys(keys).filter(k=>!has(k))
+    const requiredKeys = id === 'email'
+      ? ['HOLMES_EMAIL_FROM', cfEmail ? 'HOLMES_EMAIL_WORKER_KEY' : 'RESEND_API_KEY']
+      : Object.keys(keys)
+    const missing = requiredKeys.filter(k=>!has(k))
     for(const k of Object.keys(keys)) {
       const field=el('#'+k)
-      field.disabled=!active
+      field.disabled=!active || (id === 'email' && !requiredKeys.includes(k))
       field.placeholder=runtime?.stored.includes(k)?'Saved · enter to replace':runtime?.external.includes(k)?'From environment':'Required'
     }
     el('#'+id+'forget').hidden=!Object.keys(keys).some(k=>runtime?.stored.includes(k))
     el('#'+id+'Status').textContent = !active ? '' : !runtime ? 'Checking credentials…' :
-      missing.length ? 'Credentials needed' : id==='sms'&&!choices.publicUrl?'Webhook URL needed':'Credentials present'
+      missing.length ? 'Credentials needed' :
+      id==='sms'&&!choices.publicUrl?'Webhook URL needed':
+      id==='email'&&cfEmail&&!choices.emailWorkerUrl?'Worker URL needed':'Credentials present'
   }
   if(runtime) renderMcp()
 }
@@ -860,6 +967,7 @@ el('#activity').ontoggle=()=>{if(el('#activity').open)historyView()}
 el('#reloadInbox').onclick=historyView
 
 loadActivity()
+loadLibrary()
 update(agentForm,false)
 update(deliveryForm,false).then(refreshControl)
 </script>

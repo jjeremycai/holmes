@@ -5,7 +5,8 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { Webhook } from "standardwebhooks"
 import { signTwilioRequest } from "@chat-adapter/twilio/webhook"
-import { channels, parseEmailFrom, route } from "../src/adapters.ts"
+import emailWorker from "../../workers/email/src/index.ts"
+import { channels, parseEmailFrom, parseHttpsWorkerUrl, route } from "../src/adapters.ts"
 import { latest, pages, senderName, Store, type Channel } from "../src/digests.ts"
 import { deliveryEnv } from "../src/preferences.ts"
 import { probe } from "../src/probes.ts"
@@ -467,4 +468,91 @@ test("deliveries come from Billy by default and allow a sender name override", a
     subject: "Holmes · 2026-12-31",
   })
   expect(() => senderName({ HOLMES_SENDER_NAME: "Bad <Name>" })).toThrow()
+})
+
+test("Cloudflare Email Worker adapter keeps Billy sender, subject, Reply-To and no-auto-resend rules", async () => {
+  const delivered: any[] = []
+  let shouldFail = false
+  const workerKey = "cf_secret_0123456789abcdef"
+  const cfServer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) =>
+      emailWorker.fetch(
+        req,
+        {
+          HOLMES_EMAIL_KEY: workerKey,
+          EMAIL: {
+            async send(msg: any) {
+              if (shouldFail) throw new Error("network glitch")
+              delivered.push(msg)
+              return { messageId: "cf-msg-" + delivered.length }
+            },
+          },
+        },
+        { waitUntil() {}, passThroughOnException() {} },
+      ),
+  })
+
+  try {
+    await service.close()
+    await writeFile(
+      join(home, "delivery.json"),
+      JSON.stringify({
+        email: true,
+        address: "holmes@example.org",
+        emailProvider: "cloudflare",
+        emailWorkerUrl: "https://holmes-email.example.workers.dev",
+        agent: true,
+        replyTo: "billy-inbox@example.org",
+        slack: false,
+        sms: false,
+        telegram: false,
+      }),
+    )
+    const env = await deliveryEnv(home, {
+      HOLMES_EMAIL_FROM: "digest@example.org",
+      HOLMES_EMAIL_WORKER_KEY: workerKey,
+    })
+    expect(env.HOLMES_EMAIL_PROVIDER).toBe("cloudflare")
+    expect(env.HOLMES_EMAIL_WORKER_URL).toBe("https://holmes-email.example.workers.dev")
+    expect(env.HOLMES_REPLY_TO).toBe("billy-inbox@example.org")
+    expect(() => parseHttpsWorkerUrl("http://holmes-email.example.workers.dev")).toThrow()
+    expect(() => parseHttpsWorkerUrl("https://127.0.0.1:8787")).toThrow()
+
+    // Probe calls GET /health with Bearer token and sends no email.
+    const probeMsg = await probe("email", env, ((input: RequestInfo | URL, init?: RequestInit) =>
+      fetch(String(input).replace("https://holmes-email.example.workers.dev", `http://127.0.0.1:${cfServer.port}`), init)
+    ) as unknown as typeof fetch)
+    expect(probeMsg).toBe("Cloudflare Email Worker connected.")
+    expect(delivered).toHaveLength(0)
+
+    const dest = route("email", env, `http://127.0.0.1:${cfServer.port}`)
+    service = new Service(home, [dest])
+    expect((await service.deliver(sample))[0]?.status).toBe("accepted")
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0]).toMatchObject({
+      from: { email: "digest@example.org", name: "Billy" },
+      to: "holmes@example.org",
+      replyTo: "billy-inbox@example.org",
+      subject: "Holmes · 2026-12-31",
+      text: sample.body,
+    })
+
+    // Second run skips already-attempted digest.
+    await service.close()
+    service = new Service(home, [dest])
+    expect((await service.deliver(sample))[0]?.status).toBe("already attempted")
+    expect(delivered).toHaveLength(1)
+
+    // Unconfirmed Worker failure marks uncertain and never retries automatically.
+    shouldFail = true
+    const secondDigest = { id: "2027-01-01-090000", body: "Morning update" }
+    expect((await service.deliver(secondDigest))[0]?.status).toBe("uncertain")
+    shouldFail = false
+    expect((await service.deliver(secondDigest))[0]?.status).toBe("already attempted")
+    expect(delivered).toHaveLength(1)
+  } finally {
+    await cfServer.stop(true)
+  }
 })

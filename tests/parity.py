@@ -45,6 +45,23 @@ class FakeX(http.server.BaseHTTPRequestHandler):
             status, data = 200, {"data": {"id": "42", "username": "someone"}}
         elif self.path.startswith("/2/users/by/username/"):
             status, data = self.server.person
+        elif self.path == "/api/status":
+            if self.headers.get("Authorization") != f"Bearer {self.server.library_key}":
+                status, data = 401, {"error": "Unauthorized"}
+            else:
+                status, data = 200, {"ok": True, "count": len(self.server.library_items)}
+        elif self.path.startswith("/api/bookmarks"):
+            if self.headers.get("Authorization") != f"Bearer {self.server.library_key}":
+                status, data = 401, {"error": "Unauthorized"}
+            elif self.command == "POST":
+                incoming = json.loads(body).get("bookmarks", [])
+                by_id = {b["id"]: b for b in self.server.library_items}
+                for item in incoming:
+                    by_id[item["id"]] = item
+                self.server.library_items = list(by_id.values())
+                status, data = 200, {"ok": True, "stored": len(incoming), "total": len(self.server.library_items)}
+            else:
+                status, data = 200, {"bookmarks": self.server.library_items, "total": len(self.server.library_items)}
         else:
             status, data = self.server.answer
         if not status:
@@ -156,6 +173,8 @@ class Parity(unittest.TestCase):
         self.server.answer = 200, PAGE
         self.server.person = 200, {"data": {"id": "7", "username": "Potter"}}
         self.server.token = 200, {"access_token": "new", "refresh_token": "next"}
+        self.server.library_key = "0123456789abcdef0123456789abcdef"
+        self.server.library_items = []
 
     def client(self, mode="read", command=None, revision="2025-11-25"):
         c = Client(command or self.fake, self.home, mode, revision)
@@ -262,13 +281,17 @@ class Parity(unittest.TestCase):
         self.assertFalse((self.home / "delivery.json").exists())
         (self.home / "delivery.json").write_text(json.dumps(choices))
         legacy = request("/delivery")["choices"]
-        choices.update(publicUrl="", listenPort="4816", agent=False, agentBrief="", replyTo="", sender="")
+        choices.update(publicUrl="", listenPort="4816", agent=False, agentBrief="", replyTo="", sender="",
+                       emailProvider="", emailWorkerUrl="")
         self.assertEqual(legacy, dict(choices, photon=False, photonUser="", linq=False, linqPhone=""))
         choices.update(agent=True, replyTo="agent@example.org", agentBrief="Draft only.",
-                       publicUrl="https://example.org", listenPort="4907", sender="Billy")
+                       publicUrl="https://example.org", listenPort="4907", sender="Billy",
+                       emailProvider="cloudflare", emailWorkerUrl="https://holmes-email.example.workers.dev")
         choices.update(photon=True, photonUser="pho_usr_reader", linq=True, linqPhone="+12025550102")
-        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone", "replyTo", "listenPort", "publicUrl"):
+        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone", "replyTo", "listenPort", "publicUrl", "emailWorkerUrl"):
             request("/delivery", "POST", expected=400, data={**choices, key: "bad"})
+        request("/delivery", "POST", expected=400, data={**choices, "emailProvider": "smtp"})
+        request("/delivery", "POST", expected=400, data={**choices, "emailWorkerUrl": ""})
         request("/delivery", "POST", expected=400, data={**choices, "sender": "Bad <sender>"})
         self.assertEqual(request("/delivery")["choices"], legacy)
         result = request("/delivery", "POST", data=choices)
@@ -1057,6 +1080,54 @@ class Parity(unittest.TestCase):
         bad_routes["routes"]["feed"] = "evil"
         request("/import", "POST", expected=400, data={"bundle": bad_routes, "activityOnly": False})
         self.assertEqual(self.server.calls, [])
+
+    def test_hosted_bookmarks_library(self):
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("https://deploy.workers.cloudflare.com/?url=https://github.com/jjeremycai/holmes/tree/main/workers/bookmarks", readme)
+        self.assertIn("https://deploy.workers.cloudflare.com/?url=https://github.com/jjeremycai/holmes/tree/main/workers/email", readme)
+
+        request = self.settings()
+        request("/library", headers={}, expected=403)
+        self.assertEqual(request("/library"), {
+            "url": "", "hasKey": False, "autoPush": True, "envOverride": False, "message": ""})
+
+        lib_url = f"https://127.0.0.1:{self.server.server_port}"
+        key = self.server.library_key
+        request("/library", "POST", expected=400, data={"action": "save", "url": "http://example.workers.dev", "key": key})
+        request("/library", "POST", expected=400, data={"action": "save", "url": lib_url, "key": "short"})
+
+        saved = request("/library", "POST", data={"action": "save", "url": lib_url + "/", "key": key, "autoPush": True})
+        self.assertEqual(saved["url"], lib_url)
+        self.assertTrue(saved["hasKey"])
+        # The secret key is stored 0600 locally and never echoed in GET /library or export bundles.
+        self.assertEqual((self.home / "library.json").stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(key, json.dumps(request("/library")))
+        self.assertNotIn(key, self.run_holmes("export"))
+
+        tested = request("/library", "POST", data={"action": "test"})
+        self.assertIn("Library connected · 0 saved.", tested["message"])
+
+        # Bookmarks saved via Agent write-back push automatically over HTTPS with Bearer auth.
+        request("/routes/agent/agent/agent/agent/on/aside", "POST")
+        request("/instructions", "POST", data={"text": "Kilns and glazes", "previous": ""})
+        c = self.client("read")
+        c.call("bookmark_record", post="901", author="potter", text="Salt kiln", interest="kilns")
+        self.assertEqual([b["id"] for b in self.server.library_items], ["901"])
+        self.assertEqual(self.server.library_items[0]["author"], "potter")
+
+        # Sync pulls remote bookmarks into the local console while pushing local ones.
+        self.server.library_items.append({
+            "id": "902", "url": "https://x.com/i/web/status/902", "author": "remote_agent",
+            "text": "Pulled from Cloudflare D1", "interest": "", "kind": "user", "route": "agent",
+            "confirmed": True, "at": int(time.time() * 1000)
+        })
+        synced = request("/library", "POST", data={"action": "sync"})
+        self.assertIn("2 in library (1 new locally)", synced["message"])
+        local_ids = {b["id"] for b in request("/activity")["bookmarks"]}
+        self.assertEqual(local_ids, {"901", "902"})
+
+        forgotten = request("/library", "POST", data={"action": "forget"})
+        self.assertFalse(forgotten["hasKey"])
 
 
 if __name__ == "__main__":
