@@ -1,0 +1,230 @@
+namespace holmes
+
+// Private Cloudflare Bookmarks Library settings. Never expose the key in GET
+// responses, settings_read, or portable export bundles.
+@derive(std.Json)
+priv struct StoredLibrary {
+    url: str = ""
+    key: str = ""
+    autoPush: bool = true
+}
+
+@derive(std.Json)
+priv struct LibraryView {
+    url: str
+    hasKey: bool
+    autoPush: bool
+    envOverride: bool
+    message: str = ""
+}
+
+@derive(std.Json)
+priv struct LibraryAction {
+    action: str = "save"
+    url: str = ""
+    key: str = ""
+    autoPush: bool = true
+}
+
+@derive(std.Json)
+priv struct BookmarkBatch { bookmarks: Vec<BookmarkEntry> }
+
+@derive(std.Json, Copy)
+priv struct LibraryStatus { ok: bool = false, count: u64 = 0 }
+
+@derive(std.Json)
+priv struct RemoteBookmarks {
+    bookmarks: Vec<BookmarkEntry> = []
+    total: u64 = 0
+}
+
+priv fn normalize_https_url(raw: str) -> str fails { Problem } {
+    let trimmed = clean(raw)
+    if trimmed.is_empty() { return "" }
+    let err = problem("Enter an https:// Worker URL without query parameters.")
+    let s = trimmed
+    while s.ends_with("/") {
+        s = s[..s.len() - 1].clone()
+    }
+    if !s.starts_with("https://") || s.len() < 9 || s.len() > 512 { fail err }
+    if s.contains("?") || s.contains("#") || s.contains("@") || s.contains(" ") { fail err }
+    let rest = s[8..].clone()
+    let slash = rest.find("/") ?? rest.len()
+    let host_port = std.text.ascii_lower_str(rest[..slash].clone())
+    let colon = host_port.find(":") ?? host_port.len()
+    let host = host_port[..colon].clone()
+    if host.is_empty() || host == "localhost" || host.starts_with("169.254.") ||
+        host.starts_with("10.") || host.starts_with("192.168.") { fail err }
+    s
+}
+
+priv fn valid_secret_token(raw: str) -> bool {
+    if raw.len() < 16 || raw.len() > 4096 { return false }
+    for c in raw.chars() {
+        if whitespace(c) || c < 33 || c == 127 { return false }
+    }
+    true
+}
+
+priv fn read_library_config(home: str) -> StoredLibrary needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let env_url = clean(std.sys.Env.var("HOLMES_LIBRARY_URL") ?? "")
+    if !env_url.is_empty() {
+        let normalized = normalize_https_url(env_url)?
+        let env_key = clean(std.sys.Env.var("HOLMES_LIBRARY_KEY") ?? "")
+        return StoredLibrary { url: move normalized, key: move env_key, autoPush: true }
+    }
+    let raw = optional_file(std.path.join(home, "library.json"), "{}")?
+    std.json.decode<StoredLibrary>(raw) ?? fail problem("Invalid library.json.")
+}
+
+priv fn library_view(home: str, message: str = "") -> LibraryView needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let env_override = !clean(std.sys.Env.var("HOLMES_LIBRARY_URL") ?? "").is_empty()
+    let cfg = read_library_config(home)?
+    LibraryView {
+        url: cfg.url,
+        hasKey: valid_secret_token(cfg.key),
+        autoPush: cfg.autoPush,
+        envOverride: env_override,
+        message: message.clone()
+    }
+}
+
+priv fn push_bookmark_best_effort(home: str, entry: BookmarkEntry) needs { std.sys.Fs, std.sys.Env, System } {
+    let .Ok(cfg) = try read_library_config(home) else { return }
+    if !cfg.autoPush || cfg.url.is_empty() || !valid_secret_token(cfg.key) { return }
+    let .Ok(base) = try normalize_https_url(cfg.url) else { return }
+    let batch: Vec<BookmarkEntry> = []
+    batch.push(BookmarkEntry {
+        id: entry.id.clone(), url: entry.url.clone(), author: entry.author.clone(),
+        text: entry.text.clone(), interest: entry.interest.clone(), kind: entry.kind.clone(),
+        route: entry.route.clone(), confirmed: entry.confirmed, at: entry.at
+    })
+    let payload = std.json.encode(BookmarkBatch { bookmarks: move batch })
+    let _ = https_call("$base/api/bookmarks", cfg.key, payload)
+}
+
+priv fn handle_library(fd: std.os.Fd, home: str, write: bool, body: str)
+    needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
+    if !write {
+        return respond(fd, "200 OK", "application/json", std.json.encode(library_view(home)?))
+    }
+    let req = std.json.decode<LibraryAction>(body) ??
+        return respond(fd, "400 Bad Request", "text/plain", "Invalid library request.")
+    let env_override = !clean(std.sys.Env.var("HOLMES_LIBRARY_URL") ?? "").is_empty()
+    if env_override && (req.action == "save" || req.action == "forget") {
+        return respond(fd, "400 Bad Request", "text/plain", "HOLMES_LIBRARY_URL is set in the environment.")
+    }
+    if req.action == "save" {
+        let url = match try normalize_https_url(req.url) {
+            .Ok(v) => v
+            .Err(err) => return respond(fd, "400 Bad Request", "text/plain", err.message)
+        }
+        let current = std.json.decode<StoredLibrary>(optional_file(std.path.join(home, "library.json"), "{}")?) ??
+            StoredLibrary {}
+        let next_key = clean(req.key)
+        if !next_key.is_empty() {
+            if !valid_secret_token(next_key) {
+                return respond(fd, "400 Bad Request", "text/plain", "Use a library key of at least 16 characters with no spaces.")
+            }
+            current.key = next_key
+        }
+        if !url.is_empty() && !valid_secret_token(current.key) {
+            return respond(fd, "400 Bad Request", "text/plain", "Enter your library secret key (at least 16 characters).")
+        }
+        current.url = url
+        current.autoPush = req.autoPush
+        secure_folder(home)?
+        write_private(std.path.join(home, "library.json"), std.json.encode(current))?
+        return respond(fd, "200 OK", "application/json", std.json.encode(library_view(home, "Library settings saved.")?))
+    }
+    if req.action == "forget" {
+        let current = std.json.decode<StoredLibrary>(optional_file(std.path.join(home, "library.json"), "{}")?) ??
+            StoredLibrary {}
+        current.key = ""
+        secure_folder(home)?
+        write_private(std.path.join(home, "library.json"), std.json.encode(current))?
+        return respond(fd, "200 OK", "application/json", std.json.encode(library_view(home, "Saved library key removed.")?))
+    }
+    let cfg = read_library_config(home)?
+    let base = match try normalize_https_url(cfg.url) {
+        .Ok(v) => v
+        .Err(err) => return respond(fd, "400 Bad Request", "text/plain", err.message)
+    }
+    if base.is_empty() || !valid_secret_token(cfg.key) {
+        return respond(fd, "400 Bad Request", "text/plain", "Save the library URL and secret key first.")
+    }
+    if req.action == "test" {
+        let res = https_call("$base/api/status", cfg.key, "")
+        if res.status == 401 || res.status == 403 {
+            return respond(fd, "400 Bad Request", "text/plain", "Library rejected the key. Check HOLMES_LIBRARY_KEY.")
+        }
+        if res.status < 200 || res.status >= 300 {
+            return respond(fd, "502 Bad Gateway", "text/plain", "Could not reach the bookmarks library.")
+        }
+        let info = std.json.decode<LibraryStatus>(res.body) ??
+            return respond(fd, "502 Bad Gateway", "text/plain", "Unexpected response from the bookmarks library.")
+        if !info.ok {
+            return respond(fd, "502 Bad Gateway", "text/plain", "Bookmarks library reported an error.")
+        }
+        return respond(fd, "200 OK", "application/json",
+            std.json.encode(library_view(home, "Library connected · ${info.count} saved.")?))
+    }
+    if req.action == "sync" {
+        let local = all_bookmarks(home)?
+        if !local.is_empty() {
+            let push_res = https_call("$base/api/bookmarks", cfg.key, std.json.encode(BookmarkBatch { bookmarks: local.clone() }))
+            if push_res.status == 401 || push_res.status == 403 {
+                return respond(fd, "400 Bad Request", "text/plain", "Library rejected the key. Check HOLMES_LIBRARY_KEY.")
+            }
+            if push_res.status < 200 || push_res.status >= 300 {
+                return respond(fd, "502 Bad Gateway", "text/plain", "Could not push bookmarks to the library.")
+            }
+        }
+        let pull_res = https_call("$base/api/bookmarks?limit=200", cfg.key, "")
+        if pull_res.status < 200 || pull_res.status >= 300 {
+            return respond(fd, "502 Bad Gateway", "text/plain", "Could not read bookmarks from the library.")
+        }
+        let pulled = std.json.decode<RemoteBookmarks>(pull_res.body) ??
+            return respond(fd, "502 Bad Gateway", "text/plain", "Unexpected bookmarks payload from the library.")
+        let imported: u64 = 0
+        if !pulled.bookmarks.is_empty() {
+            ensure_home(home)?
+            let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ??
+                fail problem("Cannot open Holmes storage.")
+            defer { std.sys.Fs.close(move dir) ?? () }
+            lock_bookmarks(dir)?
+            let merged = read_bookmarks_unlocked(home)?
+            for i in 0..pulled.bookmarks.len() {
+                let item = pulled.bookmarks[pulled.bookmarks.len() - 1 - i]
+                if !numeric(item.id) || (item.kind != "user" && item.kind != "match") || !valid_route(item.route) {
+                    continue
+                }
+                let .Ok(author) = try clean_author(item.author) else { continue }
+                let .Ok(text) = try clean_excerpt(item.text) else { continue }
+                if item.interest.len() > 1024 || item.at < 0 { continue }
+                let before = merged.len()
+                merged = upsert_bookmark(merged, BookmarkEntry {
+                    id: item.id.clone(), url: "https://x.com/i/web/status/${item.id}",
+                    author: move author, text: move text, interest: clean(item.interest),
+                    kind: item.kind.clone(), route: item.route.clone(), confirmed: item.confirmed, at: item.at
+                })
+                if merged.len() > before { imported += 1 }
+            }
+            write_private(std.path.join(home, "bookmarks.json"), std.json.encode(merged))?
+        }
+        return respond(fd, "200 OK", "application/json",
+            std.json.encode(library_view(home, "Synced · ${pulled.total} in library ($imported new locally).")?))
+    }
+    respond(fd, "400 Bad Request", "text/plain", "Unknown library action.")
+}
+
+test "library URLs require https and reject private metadata addresses" {
+    assert normalize_https_url(" https://holmes-bookmarks.example.workers.dev/ ")? == "https://holmes-bookmarks.example.workers.dev"
+    assert normalize_https_url("")? == ""
+    for bad in ["http://example.workers.dev", "https://localhost:8787", "https://169.254.169.254/latest", "https://a@example.com", "https://example.com?x=1"] {
+        assert (try normalize_https_url(bad)).is_err()
+    }
+    assert valid_secret_token("0123456789abcdef")
+    assert !valid_secret_token("short")
+    assert !valid_secret_token("0123456789abcdef withspace")
+}

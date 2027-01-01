@@ -15,11 +15,11 @@ priv fn problem(message: str) -> Problem { Problem { message: message.clone() } 
 
 priv struct Response { status: i32, body: str }
 
-priv fn request(path: str, token: str, body: str) -> Response needs { System } {
+priv fn https_call(target_url: str, token: str, body: str) -> Response needs { System } {
     let header = if token.is_empty() { "" } else { "Authorization: Bearer $token" }
     let failed = Response { status: 0, body: "" }
     provide { std.mem.Arena } {
-        let url = std.ffi.CStr.from_str("https://api.x.com/2$path") ?? return failed
+        let url = std.ffi.CStr.from_str(target_url) ?? return failed
         let auth = std.ffi.CStr.from_str(header) ?? return failed
         let buf = Vec.filled<u8>(8388608, 0)
         let n = [0u64; 1]
@@ -27,6 +27,10 @@ priv fn request(path: str, token: str, body: str) -> Response needs { System } {
         let text = std.text.from_utf8_slice(buf[..n[0]]) ?? ""
         Response { status, body: move text }
     }
+}
+
+priv fn request(path: str, token: str, body: str) -> Response needs { System } {
+    https_call("https://api.x.com/2$path", token, body)
 }
 
 test "system hash" {

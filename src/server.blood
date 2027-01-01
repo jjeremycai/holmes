@@ -67,7 +67,7 @@ priv fn start(home: str, mode: Mode) -> str needs { std.sys.Fs, std.sys.Clock, S
 }
 
 priv fn dispatch(home: str, mode: Mode, name: str, args: str) -> str
-    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
     let invalid = problem("Invalid arguments for $name.")
     // Enforce separation at execution as well as in tools/list.
     if mode is .Post {
@@ -168,6 +168,10 @@ priv fn dispatch(home: str, mode: Mode, name: str, args: str) -> str
             let r = routes(home, mode)?
             if r.bookmarks == "browser" {
                 let id = post_id(input.post)?
+                store_bookmark_entry(home, BookmarkEntry {
+                    id: id.clone(), url: "https://x.com/i/web/status/$id",
+                    kind: "user", route: "browser", confirmed: false, at: now_ms()
+                })?
                 return handoff(r.browser, "Not saved yet. Only on the user's explicit request, bookmark https://x.com/i/web/status/$id and verify the saved state.")
             }
             if r.bookmarks == "agent" {
@@ -210,7 +214,7 @@ priv fn legacy_revision(line: [u8]) -> str fails { std.json.Bad } {
 }
 
 priv fn serve(home: str, mode: Mode)
-    needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, System }
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, System }
     fails { mcp.Error, std.sys.IoError, std.io.TooLong } {
     let current = options(home)
     let server = session(mode, current)?

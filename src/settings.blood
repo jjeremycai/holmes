@@ -73,7 +73,7 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial:
         let payload = if path == "/activity" { activity_json(home)? } else { export_bundle(home)? }
         return respond(fd, "200 OK", "application/json", payload)
     }
-    if path == "/instructions" || path == "/delivery" || path == "/control" || path == "/import" {
+    if path == "/instructions" || path == "/delivery" || path == "/control" || path == "/import" || path == "/library" {
         if !local || (request_line[0] != "GET" && request_line[0] != "POST") {
             return respond(fd, "403 Forbidden", "text/plain", "Use the local settings page.")
         }
@@ -82,10 +82,13 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial:
         while buf.len() < length && readable(fd, deadline) {
             if (std.sys.Net.recv_upto(fd, mut buf, length - buf.len()) ?? 0) == 0 { break }
         }
-        if buf.len() != length || (path == "/delivery" && length > 16384) {
+        if buf.len() != length || ((path == "/delivery" || path == "/library") && length > 16384) {
             return respond(fd, "400 Bad Request", "text/plain", "Invalid settings length.")
         }
         let body = buf.to_str() ?? return respond(fd, "400 Bad Request", "text/plain", "Invalid text.")
+        if path == "/library" {
+            return handle_library(fd, home, request_line[0] == "POST", body)?
+        }
         if path == "/import" {
             if request_line[0] != "POST" || body.is_empty() {
                 return respond(fd, "400 Bad Request", "text/plain", "Provide a sync bundle.")

@@ -129,18 +129,22 @@ priv fn lock_bookmarks(fd: std.os.Fd) needs { std.sys.Fs, std.sys.Clock } fails 
 }
 
 priv fn store_bookmark_entry(home: str, move entry: BookmarkEntry)
-    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
     ensure_home(home)?
-    let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ??
-        fail problem("Cannot open Holmes storage.")
-    defer { std.sys.Fs.close(move dir) ?? () }
-    lock_bookmarks(dir)?
-    let updated = upsert_bookmark(read_bookmarks_unlocked(home)?, move entry)
-    write_private(std.path.join(home, "bookmarks.json"), std.json.encode(updated))?
+    let updated: Vec<BookmarkEntry> = {
+        let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ??
+            fail problem("Cannot open Holmes storage.")
+        defer { std.sys.Fs.close(move dir) ?? () }
+        lock_bookmarks(dir)?
+        let merged = upsert_bookmark(read_bookmarks_unlocked(home)?, move entry)
+        write_private(std.path.join(home, "bookmarks.json"), std.json.encode(merged))?
+        merged
+    }
+    if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
 }
 
 priv fn save_match(home: str, args: MatchArgs, r: Routes) -> str
-    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
     let id = post_id(args.post)?
     let author = clean_author(args.author)?
     let text = clean_excerpt(args.text)?
@@ -176,6 +180,7 @@ priv fn save_match(home: str, args: MatchArgs, r: Routes) -> str
             kind: "match", route: "api", confirmed: true, at: now
         })
         write_private(bookmarks_file, std.json.encode(updated))?
+        if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
         return saved
     }
     let updated = upsert_bookmark(current, BookmarkEntry {
@@ -183,6 +188,7 @@ priv fn save_match(home: str, args: MatchArgs, r: Routes) -> str
         kind: "match", route: r.bookmarks.clone(), confirmed: false, at: now
     })
     write_private(bookmarks_file, std.json.encode(updated))?
+    if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
     if r.bookmarks == "agent" {
         return agent_handoff("Not saved on X yet (${recent.len()} of $SAVE_LIMIT interest bookmarks in 6 hours). Bookmark https://x.com/i/web/status/$id with your own X bookmark tool now, verify it succeeded, then call bookmark_record with post=\"$id\" (and author and text if available) to confirm it for the console. Change nothing else on X.")
     }
@@ -190,7 +196,7 @@ priv fn save_match(home: str, args: MatchArgs, r: Routes) -> str
 }
 
 priv fn record_bookmark(home: str, args: RecordArgs, r: Routes) -> str
-    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
     let id = post_id(args.post)?
     let author = clean_author(args.author)?
     let text = clean_excerpt(args.text)?
@@ -232,6 +238,7 @@ priv fn record_bookmark(home: str, args: RecordArgs, r: Routes) -> str
         route: r.bookmarks.clone(), confirmed: true, at: now
     })
     write_private(std.path.join(home, "bookmarks.json"), std.json.encode(updated))?
+    if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
     "Recorded: https://x.com/i/web/status/$id"
 }
 
