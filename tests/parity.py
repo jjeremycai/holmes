@@ -49,10 +49,12 @@ class FakeX(http.server.BaseHTTPRequestHandler):
             status, data = self.server.answer
         if not status:
             return
+        payload = json.dumps(data).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
-        self.wfile.write(json.dumps(data).encode())
+        self.wfile.write(payload)
 
     do_POST = do_GET
 
@@ -260,13 +262,14 @@ class Parity(unittest.TestCase):
         self.assertFalse((self.home / "delivery.json").exists())
         (self.home / "delivery.json").write_text(json.dumps(choices))
         legacy = request("/delivery")["choices"]
-        choices.update(publicUrl="", listenPort="4816", agent=False, agentBrief="", replyTo="")
+        choices.update(publicUrl="", listenPort="4816", agent=False, agentBrief="", replyTo="", sender="")
         self.assertEqual(legacy, dict(choices, photon=False, photonUser="", linq=False, linqPhone=""))
         choices.update(agent=True, replyTo="agent@example.org", agentBrief="Draft only.",
-                       publicUrl="https://example.org", listenPort="4907")
+                       publicUrl="https://example.org", listenPort="4907", sender="Billy")
         choices.update(photon=True, photonUser="pho_usr_reader", linq=True, linqPhone="+12025550102")
         for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone", "replyTo", "listenPort", "publicUrl"):
             request("/delivery", "POST", expected=400, data={**choices, key: "bad"})
+        request("/delivery", "POST", expected=400, data={**choices, "sender": "Bad <sender>"})
         self.assertEqual(request("/delivery")["choices"], legacy)
         result = request("/delivery", "POST", data=choices)
         self.assertEqual(result["choices"], choices)
@@ -879,6 +882,181 @@ class Parity(unittest.TestCase):
         self.assertEqual(len(self.server.calls), 3)
         self.routes()
         c.call("bookmark_match", post="11", interest="craft", error=True)
+
+    def test_agent_route(self):
+        request = self.settings()
+        page = request("/").decode()
+        self.assertIn("You are Holmes.", page)
+        self.assertIn("Billy is your proxy to use X", page)
+        for task in ("feed", "bookmarks", "posting", "messages"):
+            self.assertIn(f'<input type="radio" name="{task}" value="agent">', page)
+        chosen = request("/routes/agent/agent/agent/agent/off/aside", "POST")
+        self.assertEqual(chosen["routes"], {
+            "feed": "agent", "bookmarks": "agent", "posting": "agent", "messages": "agent",
+            "saves": "off", "browser": "aside"})
+        self.assertIn("feed=agent bookmarks=agent posting=agent messages=agent",
+                      self.run_holmes("set", "feed=agent", "bookmarks=agent", "posting=agent", "messages=agent"))
+        self.assertIn("holmes-read", self.run_holmes("mcp"))
+        guide = self.run_holmes("setup")
+        self.assertIn("### Using the Agent route", guide)
+        self.assertNotIn("### Set up Aside", guide)
+
+        read, feed, dms, post = self.client("read"), self.client("feed"), self.client("dms"), self.client("post")
+        for c in (read, feed):
+            started = c.call("digest_start")
+            self.assertIn("Active routes: feed=agent bookmarks=agent posting=agent messages=agent", started)
+            self.assertIn("Agent handoff.", started)
+            self.assertIn("Agent handoff.", c.call("timeline_read", count=15, sinceId="99"))
+            self.assertIn("Agent handoff.", c.call("mentions_read", media=True))
+            self.assertIn("Agent handoff.", c.call("notifications_read", count=20))
+            self.assertIn("Agent handoff.", c.call("bookmarks_read", count=10))
+            c.call("timeline_read", count=4, error=True)
+            c.call("x_post", text="no", error=True)
+        feed.call("x_bookmark", post="42", error=True)
+        feed.call("bookmark_record", post="42", error=True)
+
+        bm = read.call("x_bookmark", post="https://x.com/example/status/42")
+        self.assertIn("Agent handoff.", bm)
+        self.assertIn("bookmark_record", bm)
+        read.call("x_bookmark", post="not-a-post", error=True)
+
+        dm_read = dms.call("dms_read", count=12)
+        self.assertIn("Agent handoff.", dm_read)
+        self.assertIn("up to 12", dm_read)
+
+        post_out = post.call("x_post", text="Exact approved text", replyTo="https://x.com/a/status/77")
+        self.assertIn("Agent handoff.", post_out)
+        self.assertIn("https://x.com/i/web/status/77", post_out)
+        self.assertIn("Exact approved text", post_out)
+        post.call("x_post", text="Hi", replyTo="https://evil.example/a/status/1", error=True)
+
+        dm_out = post.call("x_dm", to="@potter", text="See you at the kiln")
+        self.assertIn("Agent handoff.", dm_out)
+        self.assertIn("@potter", dm_out)
+        self.assertIn("See you at the kiln", dm_out)
+        post.call("x_dm", to="bad/handle", text="Hi", error=True)
+        self.assertEqual(self.server.calls, [])
+
+    def test_console_agent_two_way_sync(self):
+        request = self.settings()
+        request("/activity", headers={}, expected=403)
+        request("/routes/agent/agent/agent/agent/on/aside", "POST")
+        request("/instructions", "POST", data={"text": "Glazes, kilns and stoneware.", "previous": ""})
+        delivery = dict(email=True, address="holmes@example.org", slack=False, room="", user="",
+                        telegram=False, chat="", sms=False, phone="", photon=False, photonUser="",
+                        linq=False, linqPhone="", publicUrl="", listenPort="4816",
+                        agent=True, agentBrief="", replyTo="", sender="")
+        request("/delivery", "POST", data=delivery)
+
+        read, feed = self.client("read"), self.client("feed")
+        for c in (read, feed):
+            state = json.loads(c.call("settings_read"))
+            self.assertEqual(state["routes"]["feed"], "agent")
+            self.assertEqual(state["routes"]["saves"], "on")
+            self.assertEqual(state["interests"], "Glazes, kilns and stoneware.")
+            self.assertEqual(state["limits"]["bookmarkMatchesRemaining"], 3)
+            self.assertEqual(state["delivery"], {"sender": "Billy", "channels": ["email"], "agentReplies": True})
+            self.assertNotIn("holmes@example.org", json.dumps(state))
+        self.client("dms").call("settings_read", error=True)
+        self.client("post").call("settings_read", error=True)
+
+        # Console commands the agent live on the next tool call.
+        request("/instructions", "POST",
+                data={"text": "Porcelain, kilns and ash glazes.", "previous": "Glazes, kilns and stoneware."})
+        request("/routes/api/agent/agent/agent/on/aside", "POST")
+        updated = json.loads(read.call("settings_read"))
+        self.assertEqual(updated["routes"]["feed"], "api")
+        self.assertEqual(updated["interests"], "Porcelain, kilns and ash glazes.")
+
+        # Agent writes digests and bookmarks back to the console.
+        read.call("digest_save", text="## Worth your time\n\n1. Kiln firing notes")
+        read.call("x_bookmark", post="100")
+        pending = request("/activity")
+        self.assertEqual(len(pending["digests"]), 1)
+        self.assertIn("Kiln firing notes", pending["digests"][0]["text"])
+        self.assertEqual(pending["bookmarks"][0]["id"], "100")
+        self.assertFalse(pending["bookmarks"][0]["confirmed"])
+
+        self.assertIn("Recorded:", read.call("bookmark_record", post="100", author="@potter", text="Cone 10 firing"))
+        # Confirming a reserved bookmark_match upgrades it without double-counting the 6-hour limit.
+        self.assertIn("Agent handoff.", read.call("bookmark_match", post="201", interest="kilns"))
+        self.assertIn("Recorded:", read.call("bookmark_record", post="201", author="kilnmaster", text="Wood kiln"))
+        # Direct agent-reported matches also enforce interest words and the 3-per-6h limit.
+        read.call("bookmark_record", post="202", interest="crypto", error=True)
+        self.assertIn("Recorded:", read.call("bookmark_record", post="202", author=" potter ", text="Ash test", interest="ash glazes"))
+        self.assertIn("Recorded:", read.call("bookmark_record", post="203", interest="porcelain"))
+        self.assertIn("limit of 3", read.call("bookmark_record", post="204", interest="kilns", error=True))
+        self.assertIn("limit of 3", read.call("bookmark_match", post="205", interest="kilns", error=True))
+        self.assertEqual(json.loads(read.call("settings_read"))["limits"]["bookmarkMatchesRemaining"], 0)
+
+        activity = request("/activity")
+        self.assertEqual(activity["matchesUsed"], 3)
+        self.assertEqual(activity["matchesLimit"], 3)
+        by_id = {b["id"]: b for b in activity["bookmarks"]}
+        self.assertTrue(all(by_id[k]["confirmed"] for k in ("100", "201", "202", "203")))
+        self.assertEqual(by_id["100"]["kind"], "user")
+        self.assertEqual(by_id["201"]["kind"], "match")
+        self.assertEqual(by_id["201"]["interest"], "kilns")
+        self.assertEqual(by_id["201"]["author"], "kilnmaster")
+        self.assertIn("Wood kiln", read.call("bookmarks_read", count=5))
+        self.assertIn("Wood kiln", read.call("digest_start"))
+
+        # Turning Bookmark matches off blocks agent-reported interest matches immediately.
+        request("/routes/agent/agent/agent/agent/off/aside", "POST")
+        read.call("bookmark_record", post="206", interest="kilns", error=True)
+        self.assertEqual(self.server.calls, [])
+
+    def test_folder_sync_export_import(self):
+        self.signed_in()
+        request = self.settings()
+        request("/routes/agent/agent/agent/agent/on/aside", "POST")
+        request("/instructions", "POST", data={"text": "Kilns and stoneware", "previous": ""})
+        c = self.client("read")
+        c.call("digest_save", text="Mac digest")
+        c.call("bookmark_record", post="301", author="potter", text="Celadon", interest="kilns")
+
+        request("/export", headers={}, expected=403)
+        exported_http = request("/export")
+        exported_cli = self.run_holmes("export")
+        self.assertEqual(json.loads(exported_cli), exported_http)
+        self.assertNotIn("old", exported_cli)
+        self.assertNotIn("before", exported_cli)
+
+        remote = self.home / "grok-bot-home"
+        bundle_file = self.home / "sync.json"
+        self.run_holmes("export", str(bundle_file))
+        self.assertEqual(bundle_file.stat().st_mode & 0o777, 0o600)
+        summary = self.run_holmes("import", str(bundle_file), home=remote)
+        self.assertIn("Imported settings, 1 digests and 1 new bookmarks.", summary)
+        self.assertEqual(json.loads((remote / "routes.json").read_text())["feed"], "agent")
+        self.assertEqual((remote / "interests.md").read_text(), "Kilns and stoneware")
+
+        # Simulate Billy on Grok Bot's computer saving new items and even having different routes.
+        self.run_holmes("set", "posting=browser", home=remote)
+        (remote / "interests.md").write_text("Tampered instructions")
+        remote_client = Client(self.fake, remote, "read", "2025-11-25")
+        self.addCleanup(remote_client.close)
+        remote_client.call("digest_save", text="Cloud digest from Billy")
+        remote_client.call("bookmark_record", post="302", author="glazer", text="Reduction kiln")
+        remote_bundle = self.run_holmes("export", home=remote)
+
+        # Activity-only import brings digests and bookmarks back without touching Mac routes or instructions.
+        reply = request("/import", "POST", data={"bundle": json.loads(remote_bundle), "activityOnly": True})
+        self.assertIn("Imported 1 digests and 1 new bookmarks.", reply["message"])
+        self.assertEqual(request()["routes"]["posting"], "agent")
+        self.assertEqual(request("/instructions")["text"], "Kilns and stoneware")
+        activity = request("/activity")
+        self.assertEqual({b["id"] for b in activity["bookmarks"]}, {"301", "302"})
+        self.assertTrue(any("Cloud digest from Billy" in d["text"] for d in activity["digests"]))
+
+        # Reject path traversal or invalid routes in bundles.
+        bad_digest = json.loads(remote_bundle)
+        bad_digest["digests"] = [{"id": "../2027-01-01-000", "text": "no"}]
+        request("/import", "POST", expected=400, data={"bundle": bad_digest, "activityOnly": True})
+        bad_routes = json.loads(remote_bundle)
+        bad_routes["routes"]["feed"] = "evil"
+        request("/import", "POST", expected=400, data={"bundle": bad_routes, "activityOnly": False})
+        self.assertEqual(self.server.calls, [])
 
 
 if __name__ == "__main__":
