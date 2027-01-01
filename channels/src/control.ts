@@ -2,7 +2,7 @@ import { join, resolve } from "node:path"
 import { existsSync } from "node:fs"
 import { channels, route } from "./adapters.ts"
 import { keys, type Env, type Vault } from "./credentials.ts"
-import { fingerprint, latest, Store, type Channel, type Digest } from "./digests.ts"
+import { fingerprint, latest, senderName, Store, type Channel, type Digest } from "./digests.ts"
 import { deliveryEnv, readSettings } from "./preferences.ts"
 import { probe } from "./probes.ts"
 import { Service } from "./service.ts"
@@ -87,8 +87,8 @@ export class Control {
 
   private async start(port: number, settings: string) {
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Notice("Check the listener port.")
-    const { routes } = await this.routes(undefined, true)
-    const service = new Service(this.home, routes, this.env.HOLMES_DIGEST_DIR)
+    const { env, routes } = await this.routes(undefined, true)
+    const service = new Service(this.home, routes, this.env.HOLMES_DIGEST_DIR, senderName(env))
     try {
       await service.start()
       this.server = Bun.serve({
@@ -109,8 +109,8 @@ export class Control {
   }
 
   private async send(digest: Digest) {
-    const { routes } = await this.routes()
-    const service = new Service(this.home, routes, this.env.HOLMES_DIGEST_DIR)
+    const { env, routes } = await this.routes()
+    const service = new Service(this.home, routes, this.env.HOLMES_DIGEST_DIR, senderName(env))
     try {
       const results = await service.deliver(digest)
       this.report = digest.id + " · " + results.map(r => r.channel + " " + r.status).join(", ")

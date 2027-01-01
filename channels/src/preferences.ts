@@ -39,7 +39,10 @@ export async function deliveryEnv(home: string, env: Env): Promise<Env> {
   if (config.publicUrl && config.sms)
     env = { ...env, TWILIO_WEBHOOK_URL: config.publicUrl.replace(/\/+$/, "") + "/webhooks/sms" }
   const names: Channel[] = []
+  if (Object.hasOwn(config, "sender") && typeof config.sender !== "string")
+    throw new Error("Invalid delivery settings")
   const result = { ...env }
+  if (config.sender?.trim()) result.HOLMES_SENDER_NAME = config.sender.trim()
   for (const name of Object.keys(targets) as Channel[]) {
     // Pre-existing settings have neither of the new providers enabled.
     if ((name === "photon" || name === "linq") && !Object.hasOwn(config, name)) continue

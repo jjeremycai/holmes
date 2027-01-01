@@ -5,9 +5,10 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { Webhook } from "standardwebhooks"
 import { signTwilioRequest } from "@chat-adapter/twilio/webhook"
-import { channels, route } from "../src/adapters.ts"
-import { latest, pages, Store, type Channel } from "../src/digests.ts"
+import { channels, parseEmailFrom, route } from "../src/adapters.ts"
+import { latest, pages, senderName, Store, type Channel } from "../src/digests.ts"
 import { deliveryEnv } from "../src/preferences.ts"
+import { probe } from "../src/probes.ts"
 import { Service } from "../src/service.ts"
 
 const config = {
@@ -309,7 +310,7 @@ test("email only sends one plain text digest and never exposes a webhook", async
   const digest = { ...sample, body: "<b>Hi</b> " + "text ".repeat(1100) }
   expect((await service.deliver(digest))[0]?.status).toBe("accepted")
   expect(sent).toEqual([{ path: "/emails", fields: {
-    from: "from@example.org", to: ["reader@example.org"], subject: "Holmes · 2026-12-31", text: digest.body,
+    from: "Billy <from@example.org>", to: ["reader@example.org"], subject: "Holmes · 2026-12-31", text: digest.body,
   } }])
   const denied = await service.webhook(new Request(url + "/webhooks/email", { method: "POST" }))
   expect(denied.status).toBe(404)
@@ -422,4 +423,48 @@ test("mobile destinations come from settings and fail closed on invalid recipien
   expect(() => route("photon", { ...mobile, HOLMES_PHOTON_USER_ID: mobile.PHOTON_AGENT_USER_ID }, url)).toThrow()
   expect(() => route("photon", { ...mobile, PHOTON_WEBHOOK_SECRET: "" }, url)).toThrow()
   expect(() => route("linq", { ...mobile, LINQ_WEBHOOK_SECRET: "" }, url)).toThrow()
+})
+
+test("deliveries come from Billy by default and allow a sender name override", async () => {
+  expect(service.userName).toBe("Billy")
+  expect(senderName({})).toBe("Billy")
+  expect(pages(sample, "sms")[0]).toStartWith("Billy for Holmes · 2026-12-31 08:00\n\n")
+  expect(parseEmailFrom("from@example.org")).toEqual({
+    from: "Billy <from@example.org>",
+    address: "from@example.org",
+  })
+  expect(parseEmailFrom("Custom Sender <from@example.org>")).toEqual({
+    from: "Custom Sender <from@example.org>",
+    address: "from@example.org",
+  })
+  const namedProbe = await probe(
+    "email",
+    { HOLMES_EMAIL_FROM: "Custom Sender <from@example.org>", RESEND_API_KEY: "fixture" },
+    (async () => Response.json({ data: [{ name: "example.org", status: "verified" }] })) as unknown as typeof fetch,
+  )
+  expect(namedProbe).toContain("verified")
+
+  await service.start()
+  await inbound("telegram", "/help", ++n)
+  expect(sent[0]?.fields.text).toContain("Billy (for Holmes)")
+
+  await service.close()
+  sent = []
+  await writeFile(
+    join(home, "delivery.json"),
+    JSON.stringify({
+      email: true, address: "reader@example.org", slack: false, sms: false, telegram: false, sender: "Watson",
+    }),
+  )
+  const customEnv = await deliveryEnv(home, { RESEND_API_KEY: "fixture", HOLMES_EMAIL_FROM: "from@example.org" })
+  expect(customEnv.HOLMES_SENDER_NAME).toBe("Watson")
+  expect(pages(sample, "telegram", senderName(customEnv))[0]).toStartWith("Watson for Holmes · 2026-12-31 08:00\n\n")
+  service = new Service(home, [route("email", customEnv, url)], undefined, senderName(customEnv))
+  expect(service.userName).toBe("Watson")
+  expect((await service.deliver(sample))[0]?.status).toBe("accepted")
+  expect(sent[0]?.fields).toMatchObject({
+    from: "Watson <from@example.org>",
+    subject: "Holmes · 2026-12-31",
+  })
+  expect(() => senderName({ HOLMES_SENDER_NAME: "Bad <Name>" })).toThrow()
 })

@@ -1,5 +1,6 @@
 import type { Channel } from "./digests.ts"
 import type { Env } from "./credentials.ts"
+import { parseEmailFrom } from "./adapters.ts"
 
 // Only fixed read-only provider endpoints. Never forward redirects, payloads,
 // credential-bearing URLs or exception messages to the browser.
@@ -22,7 +23,7 @@ export async function probe(channel: Channel, e: Env, request: typeof fetch = fe
       const domains = await read("https://api.resend.com/domains", "Bearer " + e.RESEND_API_KEY)
       if (domains.restricted) return "Resend recognized a send-only key. Domain access is restricted."
       if (!Array.isArray(domains.data)) throw Error()
-      const domain = e.HOLMES_EMAIL_FROM!.split("@")[1]!.toLowerCase()
+      const domain = parseEmailFrom(e.HOLMES_EMAIL_FROM).address.split("@")[1]!.toLowerCase()
       return domains.data.some(d => d.name === domain && d.status === "verified")
         ? "Resend connected. Sending domain verified." : "Resend connected. Sending domain unverified."
     }

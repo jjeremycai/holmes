@@ -1,10 +1,8 @@
 import { Chat, type Adapter, type Message, type Thread } from "chat"
 import { createMemoryState } from "@chat-adapter/state-memory"
 import type { Route, Outbound } from "./adapters.ts"
-import { fingerprint, isPhone, latest, pages, Store, type Digest } from "./digests.ts"
+import { DEFAULT_SENDER, fingerprint, isPhone, latest, pages, Store, type Digest } from "./digests.ts"
 
-const help =
-  "Holmes commands: LATEST, PAUSE, RESUME, HELP. Reply with feedback to save a private note."
 const smsStop = /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout|start|unstop|yes)$/i
 
 export class Service {
@@ -17,13 +15,14 @@ export class Service {
     private home: string,
     private destinations: Outbound[],
     private dir?: string,
+    private sender = DEFAULT_SENDER,
   ) {
     this.store = new Store(home)
     const chats = destinations.filter((r): r is Route => r.channel !== "email")
     this.routes = new Map(chats.map((r) => [r.adapter.name, r]))
     const adapters = Object.fromEntries(chats.map((r) => [r.adapter.name, r.adapter]))
     this.chat = new Chat({
-      userName: "holmes",
+      userName: this.sender,
       logger: "silent",
       adapters,
       state: createMemoryState(),
@@ -45,6 +44,10 @@ export class Service {
     this.chat.onNewMention(handle)
     this.chat.onNewMessage(handle)
     this.chat.onSubscribedMessage(handle)
+  }
+
+  get userName() {
+    return this.chat.getUserName()
   }
 
   async start() {
@@ -80,7 +83,7 @@ export class Service {
   }
 
   private async sendParts(route: Route, digest: Digest, thread?: string, start = 0) {
-    const parts = pages(digest, route.channel)
+    const parts = pages(digest, route.channel, this.sender)
     if (!parts[start]) return route.send("No more parts.", thread)
     for (let i = start; i < parts.length; i++) {
       if (i !== start) await Bun.sleep(1100)
@@ -101,7 +104,7 @@ export class Service {
         if (!this.store.claim(id, channel, digest.id, "digest"))
           return { channel, status: "already attempted" }
         try {
-          if (route.channel === "email") await route.send(pages(digest, "email")[0]!, digest.id)
+          if (route.channel === "email") await route.send(pages(digest, "email", this.sender)[0]!, digest.id)
           else await this.sendParts(route, digest)
           this.store.finish(id, "accepted")
           return { channel, status: "accepted" }
@@ -149,6 +152,7 @@ export class Service {
           thread,
         )
       } else if (command === "help" || (command === "more" && !isPhone(channel))) {
+        const help = `${this.sender} (for Holmes) — commands: LATEST, PAUSE, RESUME, HELP. Reply with feedback to save a private note.`
         await route.send(help + (isPhone(channel) ? " Use MORE for the next part." : ""), thread)
       } else {
         const digest = await latest(this.home, this.dir)

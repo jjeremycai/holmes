@@ -4,7 +4,7 @@ import { createTwilioAdapter } from "@chat-adapter/twilio"
 import { createLinqAdapter } from "@linqapp/chat-sdk-adapter"
 import { createPhotonAdapter } from "@photon-ai/chat-adapter"
 import { ConsoleLogger, type Adapter, type Message } from "chat"
-import { fingerprint, type Channel } from "./digests.ts"
+import { DEFAULT_SENDER, fingerprint, senderName, type Channel } from "./digests.ts"
 
 type Env = Record<string, string | undefined>
 type Destination = {
@@ -28,11 +28,22 @@ export function channels(env: Env): Channel[] {
   return names as Channel[]
 }
 
+export function parseEmailFrom(raw: string | undefined, sender = DEFAULT_SENDER) {
+  const value = raw?.trim()
+  if (!value) throw new Error("Missing or invalid HOLMES_EMAIL_FROM")
+  const bare = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
+  if (bare.test(value)) return { from: `${sender} <${value}>`, address: value }
+  const named = /^([^\r\n<>",;\\]{1,64})\s*<([^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+)>$/.exec(value)
+  if (named) return { from: `${named[1]!.trim()} <${named[2]!}>`, address: named[2]! }
+  throw new Error("Missing or invalid HOLMES_EMAIL_FROM")
+}
+
 // Test servers are injected in process. The CLI never takes API URLs from
 // message content, environment overrides, forwarded headers or command flags.
 export function route(channel: Channel, env: Env, loopback?: string): Outbound {
   if (loopback && !/^http:\/\/127\.0\.0\.1:\d+$/.test(loopback))
     throw new Error("Invalid test endpoint")
+  const persona = senderName(env)
   function required(key: string, pattern = /^\S+$/) {
     const value = env[key]?.trim()
     if (!value || !pattern.test(value)) throw new Error(`Missing or invalid ${key}`)
@@ -41,7 +52,7 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
 
   if (channel === "email") {
     const address = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
-    const from = required("HOLMES_EMAIL_FROM", address)
+    const { from } = parseEmailFrom(env.HOLMES_EMAIL_FROM, persona)
     const to = required("HOLMES_EMAIL_TO", address)
     const key = required("RESEND_API_KEY")
     const reply_to = env.HOLMES_REPLY_TO ? required("HOLMES_REPLY_TO", address) : undefined
@@ -116,6 +127,7 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
     const adapter = createSlackAdapter({
       apiUrl: loopback ? loopback + "/api/" : "https://slack.com/api/",
       logger,
+      userName: persona,
       botToken: required("SLACK_BOT_TOKEN"),
       signingSecret: required("SLACK_SIGNING_SECRET"),
       mode: "webhook",
@@ -141,6 +153,7 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
     const adapter = createPhotonAdapter({
       projectId,
       agentUserId,
+      userName: persona,
       apiKey: required("PHOTON_API_KEY"),
       webhookSecret: required("PHOTON_WEBHOOK_SECRET", /^whsec_[A-Za-z0-9+/]+={0,2}$/),
       baseUrl: loopback ?? "https://api.photon.codes",
@@ -192,6 +205,7 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
   const adapter = createTwilioAdapter({
     apiUrl: loopback ?? "https://api.twilio.com",
     logger,
+    userName: persona,
     phoneNumber: sender,
     accountSid: required("TWILIO_ACCOUNT_SID"),
     authToken: required("TWILIO_AUTH_TOKEN"),
