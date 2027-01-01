@@ -82,7 +82,7 @@ The separate profiles live in `~/.holmes/browsers`. Delete a profile's folder to
 
 **Bookmark matches.** When on, an agent using `read` can bookmark posts during a digest with `bookmark_match`. Holmes allows three in any six hours, across all your agents, and the agent has to quote words from your saved interests. Holmes can't check that the post really fits. The `feed` server never gets this tool.
 
-Choose **Save connections** to apply the settings to the native servers sharing this Holmes folder. They check `~/.holmes/routes.json` on each X tool call. Use the same `HOLMES_HOME` for settings and your agents if you changed it. The settings page checks for a saved login locally. Sign-in starts only when you choose **Connect X**.
+Choose **Save choices** to apply the settings to the native servers sharing this Holmes folder. They check `~/.holmes/routes.json` on each X tool call. Use the same `HOLMES_HOME` for settings and your agents if you changed it. The settings page checks for a saved login locally. Sign-in starts only when you choose **Connect X**.
 
 For scheduled digests, use `feed` with [the connection-aware prompt](prompts/routed.md). Your agent needs a browser signed in to X for any browser tasks. Holmes returns instructions and links for those tasks. It never switches to the other connection if one fails. Existing routines with hardcoded browser instructions and hosted web adapters run independently.
 
@@ -94,7 +94,7 @@ Skip API sign-in if all tasks use Browser. To use the API, sign in once on your 
 
 1. In the [X developer console](https://console.x.com), choose **Native App**. Use read access for the API feed. Enable **Read and write** if you want to post or bookmark.
 2. Add this callback URL exactly: `http://127.0.0.1:4815/callback`
-3. Paste the public client ID under **How Holmes uses X**. Choose write access only if you want to post or bookmark. Select **Connect X**, then approve on X.
+3. Paste the public client ID under **Connect your X app**. Choose write access only if you want to post or bookmark. Select **Connect X**, then approve on X.
 
 For direct messages through the API, give the app **Read and write and Direct message** permission and choose direct message access too. Without write access, Holmes can read messages but not send them. A sign-in from before this option doesn't cover messages, so sign in again. In a terminal, use `./holmes login YOUR_CLIENT_ID`, with `--read-only` to leave out write access and `--dms` to add messages.
 
