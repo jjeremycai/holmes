@@ -197,6 +197,7 @@ button:disabled{cursor:default;opacity:.6}
 <option value="playwright">Playwright MCP</option>
 <option value="chrome-devtools">Chrome DevTools MCP</option>
 <option value="agent-browser">agent-browser</option>
+<option value="blood-browser">Blood Browser</option>
 <option value="grok-bot">Grok Bot</option>
 <option value="other">Another browser</option>
 </select>

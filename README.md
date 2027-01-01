@@ -73,6 +73,7 @@ Open **Holmes** from Applications, or run `./holmes settings` and open [the cont
 | [Playwright MCP](https://github.com/microsoft/playwright/tree/main/packages/extension#readme) | Your signed-in Chrome, through Microsoft's Playwright Extension. You choose the tabs and approve each connection. It can still read cookies from the whole profile, and Microsoft says it is not a security boundary. |
 | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/advanced-usage.md#user-data-directory) | A separate Chrome profile signed in only to X. Attaching it to your normal profile would expose every open window. |
 | [agent-browser](https://agent-browser.dev/sessions) | A separate profile signed in only to X, in its own copy of Chrome. |
+| [Blood Browser](https://github.com/context-dot-dev/blood-browser) (experimental) | It doesn't yet. In our test of version 0.1.14, X never got past its loading screen. Other sites load, so an agent can use it for linked articles while Holmes uses the API. It hasn't had a security audit. |
 | [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) | The browser on Grok Bot's own cloud computer, signed in to X there. Only for a Holmes [installed on that computer](#use-it-with-grok-bot). |
 | Another browser | Any agent that runs local MCP servers and controls a browser signed in to X, such as Browser Use, Claude in Chrome, ChatGPT in Chrome or Grok's built-in browser. |
 

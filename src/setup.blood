@@ -46,7 +46,7 @@ priv fn describe(r: Routes) -> str {
 }
 
 priv fn choose(home: str, changes: [str]) -> str needs { std.sys.Fs, System } fails { Problem } {
-    let err = problem("Use feed, bookmarks, posting or messages with =browser or =api, saves with =on or =off, and browser with =aside, =playwright, =chrome-devtools, =agent-browser, =grok-bot or =other.")
+    let err = problem("Use feed, bookmarks, posting or messages with =browser or =api, saves with =on or =off, and browser with =aside, =playwright, =chrome-devtools, =agent-browser, =blood-browser, =grok-bot or =other.")
     if changes.len() == 0 { fail err }
     let r = routes(home, .Read)?
     for change in changes {

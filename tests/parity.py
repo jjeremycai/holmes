@@ -695,7 +695,7 @@ class Parity(unittest.TestCase):
 
     def test_browser_choice(self):
         names = {"aside": "Aside", "playwright": "Playwright MCP", "chrome-devtools": "Chrome DevTools MCP",
-                 "agent-browser": "agent-browser", "grok-bot": "Grok Bot", "other": "another browser"}
+                 "agent-browser": "agent-browser", "blood-browser": "Blood Browser", "grok-bot": "Grok Bot", "other": "another browser"}
         saved, request = self.home / "routes.json", self.settings()
         for bad in ("chrome", "Aside", ""):
             request("/routes/browser/browser/browser/browser/off/" + bad, "POST", expected=400)
@@ -809,6 +809,12 @@ class Parity(unittest.TestCase):
         self.assertEqual(config()["args"][-1], "--userDataDir=" + str(home / "browsers/chrome-devtools"))
         self.run_holmes("set", "browser=playwright", home=home)
         self.assertEqual(config()["args"], ["@playwright/mcp@latest", "--extension"])
+        # Blood Browser gets reading tools only, and no password.
+        self.run_holmes("set", "browser=blood-browser", home=home)
+        args = config()["args"]
+        self.assertEqual(args[1:4], ["@context-dot-dev/blood-browser@latest", "mcp", "--tools"])
+        self.assertFalse({"click", "fill", "press", "evaluate", "cookies", "upload"} & set(args[4].split(",")))
+        self.assertNotIn("--secret", args)
 
     def test_browser_warning(self):
         guide = self.run_holmes("setup")
