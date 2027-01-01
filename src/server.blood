@@ -15,6 +15,36 @@ priv struct Draft { text: str }
 @std.Json(rename_all: "camelCase")
 priv struct PostArgs { text: str, reply_to: str = "" }
 
+priv fn valid_cursor(cursor: str) -> bool {
+    if cursor.len() > 200 { return false }
+    for c in cursor.chars() {
+        if !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122) && !(c >= 48 && c <= 57) && c != 95 && c != 45 { return false }
+    }
+    true
+}
+
+// One page exactly as X sent it, for the Bookmarks page. It never runs while
+// bookmarks are set to Browser, whoever asks.
+priv fn bookmarks_page(home: str, size: str, cursor: str) -> str
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    let count = if numeric(size) { std.json.decode<u64>(size) ?? 0 } else { 0 }
+    if count < 1 || count > 100 { fail problem("Ask for 1 to 100 bookmarks.") }
+    if !valid_cursor(cursor) { fail problem("Use the next page token from X.") }
+    if routes(home, .Read)?.bookmarks == "browser" {
+        fail problem("Bookmarks are set to Browser, so Holmes doesn't call the X API. Choose API for Bookmarks in Settings to check X from here.")
+    }
+    let who = account(home)?
+    let path = "/users/${who.user_id}/bookmarks?max_results=$count"
+    if !cursor.is_empty() { path.push("&pagination_token=$cursor") }
+    path.push("&post.fields=author_id,created_at,note_post,attachments&expansions=author_id,attachments.media_keys&user.fields=name,username,profile_image_url&media.fields=type,url,preview_image_url,alt_text")
+    checked(request(path, who.access_token, ""), false)?
+}
+
+test "page tokens" {
+    assert valid_cursor("") && valid_cursor("7140dibdnow9c7btw-_")
+    assert !valid_cursor("a&b=c") && !valid_cursor("a b") && !valid_cursor("é")
+}
+
 priv fn bookmarks(home: str, count: u64) -> str
     needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
     let who = account(home)?

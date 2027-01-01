@@ -649,6 +649,30 @@ class Parity(unittest.TestCase):
         self.assertEqual(out.returncode, code, out.stderr)
         return out.stderr if code else out.stdout
 
+    def test_bookmarks_command(self):
+        self.assertIn("not connected", self.run_holmes("bookmarks", "5", code=1))
+        self.signed_in()
+        for bad in (("0",), ("101",), ("-1",), ("1.5",), ("x",), ("5", "a&b=c"), ("5", "a b"), ("5", "a" * 201), ("5", "a", "b"), ()):
+            self.run_holmes("bookmarks", *bad, code=1)
+        self.assertEqual(self.server.calls, [])
+        page = json.loads(self.run_holmes("bookmarks", "100", "7140dib-_"))
+        self.assertEqual(page, PAGE)
+        method, path, token, body = self.server.calls[0]
+        query = parse_qs(urlsplit(path).query)
+        self.assertEqual((method, urlsplit(path).path, token, body), ("GET", "/2/users/42/bookmarks", "Bearer old", ""))
+        self.assertEqual((query["max_results"], query["pagination_token"]), (["100"], ["7140dib-_"]))
+        self.assertIn("note_post", query["post.fields"][0])
+        self.assertIn("profile_image_url", query["user.fields"][0])
+        self.assertNotIn("public_metrics", path)
+        self.run_holmes("bookmarks", "20")
+        self.assertNotIn("pagination_token", self.server.calls[1][1])
+        self.server.answer = 429, {"title": "Rate limit"}
+        self.assertIn("429: Rate limit", self.run_holmes("bookmarks", "20", code=1))
+        # Browser means no X API call, whoever asks.
+        self.routes(bookmarks="browser")
+        self.assertIn("set to Browser", self.run_holmes("bookmarks", "20", code=1))
+        self.assertEqual(len(self.server.calls), 3)
+
     def test_agent_setup(self):
         home = self.home / "it's \"mine\""
         guide = self.run_holmes("setup", home=home)
