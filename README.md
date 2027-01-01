@@ -1,4 +1,4 @@
-# ![Holmes](assets/holmes.webp)
+# ![Holmes, in red letters beside a hand holding a small vial of blood](assets/holmes.webp)
 
 Use X through your agents. You get a digest instead of a feed, and you post without seeing how it did.
 
