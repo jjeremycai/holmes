@@ -7,6 +7,7 @@ Use X through your agents. You get a digest instead of a feed, and you post with
 - **Digest.** An agent reads your home timeline and mentions through the X API or your browser, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
 - **Post.** You tell an agent what to post. The API publishes your approved words and returns the link. In a browser, you review the draft and send it yourself.
 - **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks. You can also let each digest bookmark a few posts that match your interests. That's off until you turn it on.
+- **Search what you saved.** The Bookmarks page keeps a copy of your bookmarks on your computer. Search as you type, sort them into folders and email yourself the new ones.
 - **Message.** Ask an agent to read your DMs, or send one with the exact words and recipient you approve. X is moving DMs to encrypted X Chat, which Holmes can only reach through your browser.
 - **Notifications.** The browser covers the whole tab. The API only has mentions, and Holmes says so.
 
@@ -36,6 +37,8 @@ You bring your own developer app and pay X directly. Browser reads have no X API
 | Read a direct message | $0.010 each |
 | Send a direct message | $0.015, plus $0.010 to look up the recipient |
 | Read one of your own bookmarks, through an app you own | $0.001 |
+
+The Bookmarks page calls X only when you choose **Check X** or **Get older bookmarks from X**. It asks for authors and pictures, so those rates apply too. The first check reads up to 100 bookmarks: $0.10, plus up to $1.00 for authors and $0.005 per picture or video. Later checks start at 20 and read more only if none of those is already saved. X says it charges once a day for the same item, but doesn't guarantee it.
 
 The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions and 20 bookmarks. For an app owner, that comes to $0.08 before authors and media if every result is new. Author expansions can add $0.01 per distinct user, including the authors of bookmarks. Check your developer account for current pricing and set a spending limit before scheduling runs.
 
@@ -81,6 +84,8 @@ The separate profiles live in `~/.holmes/browsers`. Delete a profile's folder to
 
 **Direct messages.** From January 1, 2027, [X upgrades eligible one-to-one chats to encrypted X Chat](https://docs.x.com/xchat/migrate-from-legacy-dms). The older API that Holmes uses still covers past unencrypted messages from the last 30 days and people without X Chat keys. It can't read or send in encrypted chats. Browser is the default for that reason.
 
+**The Bookmarks page** follows the Bookmarks choice. On API, **Check X** reads your newest bookmarks. On Browser, Holmes never calls the X API from that page, and you can still import a file and search what's there.
+
 **Bookmark matches.** When on, an agent using `read` can bookmark posts during a digest with `bookmark_match`. Holmes allows three in any six hours, across all your agents, and the agent has to quote words from your saved interests. Holmes can't check that the post really fits. The `feed` server never gets this tool.
 
 Choose **Save choices** to apply the settings to the native servers sharing this Holmes folder. They check `~/.holmes/routes.json` on each X tool call. Use the same `HOLMES_HOME` for settings and your agents if you changed it. The settings page checks for a saved login locally. Sign-in starts only when you choose **Connect X**.
@@ -123,6 +128,7 @@ and design. I always want to see posts from @someone. No politics.
 | `holmes mcp [MODE]` | Prints the MCP configuration. Defaults to `feed`, or `read` when Bookmark matches is on. |
 | `holmes set feed=browser posting=api` | Saves how Holmes uses X. Also takes `bookmarks`, `messages`, `saves` and `browser`. |
 | `holmes routine` | Prints the digest prompt to schedule. |
+| `holmes bookmarks COUNT [CURSOR]` | Prints one page of 1 to 100 bookmarks, as X sends it. The Bookmarks page uses it. Each run can cost credits. |
 
 These are commands, not MCP tools, so an agent reading X through Holmes can't use them to change its own access. You still create the X app and approve the sign-in. Use a different agent for setup than the one that reads your feed on a schedule.
 
@@ -192,15 +198,29 @@ For **browser reads**, give your signed-in agent only `read` and schedule [the o
 
 ### 5. Deliver the digest
 
-Open **Digest delivery**. Choose email, Telegram, Slack, Twilio SMS, Photon or Linq. Save each provider’s credentials and your destinations, then select **Test connection**. Each enabled service gets a copy. Preview a saved digest or enable automatic delivery for future digests.
+Open **Digest delivery**. Choose email, Telegram, Slack, Twilio SMS, Photon or Linq. Email goes through Resend, Cloudflare Email Sending, or [your own Gmail through an agent](channels/README.md#send-from-gmail-with-an-agent). Save each provider’s credentials and your destinations, then select **Test connection**. Each enabled service gets a copy. Preview a saved digest or enable automatic delivery for future digests.
 
 For chat replies, register the webhook URLs with each provider and start the local listener. For email replies, enable **Let an agent handle replies** and enter a mailbox your agent can read. Set up the replies routine under **Connect an agent**. See [channel setup](channels/README.md) for access checks, forwarding and optional CLI operation.
+
+### 6. Search your bookmarks
+
+Open **Bookmarks** at the top of the control panel. It needs Bun and both dependency sets, like the rest of the panel.
+
+- **Add bookmarks.** Choose **Check X**, or **Import a file** with a JSON list of bookmarks. A file needs an `id` or `tweetId` for each one, and can include `url`, `text`, `authorName`, `authorHandle`, `authorAvatar`, `postedAt`, `archivedAt`, `images` and `folders`. Importing the same file twice adds nothing.
+- **Search.** Every word has to match the start of a word in the post, its author or its folders. Accents don't matter. Chinese, Japanese and Thai match anywhere in the text. You can also paste a post's link. Press `/` to jump to the search box.
+- **Folders.** They exist only in Holmes. They don't change your folders on X, and X's folders aren't read.
+- **Email.** **Email new bookmarks** sends up to 10 of the posts found since the last one, through the email set up under **Digest delivery**. You see it before it goes. Imported and older posts don't count as new.
+
+Holmes keeps the text, author, dates, picture links and folders in `~/.holmes/bookmarks/archive.sqlite`, readable only by your user account. Delete the `bookmarks` folder to start over. Removing a bookmark on X doesn't remove it here. X doesn't say when you saved a post, so Holmes keeps X's order and leaves the date out.
+
+Pictures aren't copied. The page loads them from `pbs.twimg.com`, so X can see your IP address when it does. A check takes up to a minute, and search waits for it.
 
 ## Safety
 
 - **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. The `read` server can add bookmarks. The `feed` server has no X write tools. Direct messages have their own read-only server, so an agent reading public posts can't see them through Holmes. Both can spend API credits. Keep both separate from the posting server.
 - **This isn't a sandbox.** An agent that can run commands on your computer can start the posting server itself, or read your sign-in from `~/.holmes`. Don't give your reading agent a terminal.
 - **Your sign-in** is stored in `~/.holmes/x-login.json`, readable only by your user account. To disconnect, delete that file and remove the app in X under **Settings > Security and account access > Apps and sessions**.
+- **The email step is separate too.** If an agent sends your digest from Gmail, put that in its own routine with only the `holmes-mail` server. The text still quotes strangers' posts, and Holmes can't control what an agent does with your mailbox.
 - **Failed posts and messages aren't retried.** If X doesn't confirm one, Holmes says so and tells the agent to check before trying again.
 
 ## Run it somewhere else
