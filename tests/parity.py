@@ -657,7 +657,13 @@ class Parity(unittest.TestCase):
         request = self.settings()
         page = request("/bookmarks", headers={}).decode()
         self.assertIn('<a href="/bookmarks" aria-current="page">Bookmarks</a>', page)
-        self.assertIn('<a href="/bookmarks">Bookmarks</a>', request("/").decode())
+        settings = request("/").decode()
+        self.assertIn('<a href="/bookmarks">Bookmarks</a>', settings)
+        # Both headers run Holmes, Bookmarks, Settings, which is also the tab order.
+        for html in (page, settings):
+            header = html.split("<header>")[1].split("</header>")[0]
+            self.assertEqual([part.split('"')[0] for part in header.split('<a href="')[1:]],
+                             ["/", "/bookmarks", "/"])
         self.assertNotIn("@HERO@", page)
         self.assertNotIn("innerHTML", page)
         # Pictures come from X alone, and nothing else loads from outside.

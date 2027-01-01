@@ -15,19 +15,22 @@ html{scrollbar-gutter:stable}
 body{margin:auto;min-height:100vh;min-height:100svh;width:min(1180px,92%);background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:22px 0;border-bottom:1px solid var(--line)}
-.art{display:block;overflow:hidden;height:auto;width:min(130px,40vw)}
-.brand{grid-column:2;grid-row:1}
-nav{grid-column:1;grid-row:1;display:flex;gap:18px}
-nav a{color:var(--muted);font-size:14px;font-weight:600;text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
+header{display:flex;align-items:center;gap:18px;padding:22px 0;border-bottom:1px solid var(--line)}
+.art{display:block;overflow:hidden;height:auto;width:min(130px,32vw)}
+nav{margin-left:auto;display:flex;gap:18px}
+nav a{position:relative;color:var(--muted);font-size:14px;font-weight:600;text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
 nav a:hover{color:var(--ink)}
 nav a[aria-current]{color:var(--ink);border-color:var(--red)}
+/* A larger area to tap than the underlined word. */
+nav a:before{content:"";position:absolute;inset:-6px -9px}
 h1,h2,h3,p,ul{margin:0;padding:0}
 button,select,input,textarea{font:inherit;color:inherit}
 button,select,a,label{touch-action:manipulation}
 button{cursor:pointer;background:none;border:0;font-size:14px;font-weight:600}
 button:disabled{cursor:default;opacity:.55}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.brand a{display:block}
+.brand a:focus-visible,nav a:focus-visible{outline:2px solid #fff;outline-offset:4px}
 .find{position:sticky;top:0;z-index:2;background:var(--bg);padding:16px 0 10px}
 .find input{width:100%;height:46px;padding:0 14px;border:1px solid #424242;border-radius:5px;background:#101010;font-size:16px;appearance:none}
 .find input:focus{outline:1px solid var(--red);border-color:var(--red)}
@@ -111,7 +114,7 @@ dialog::backdrop{background:#000b}
 #mail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto;background:#141414;padding:14px;font:13px/1.55 ui-monospace,Menlo,monospace}
 @media(max-width:900px){.grid{grid-template-columns:repeat(min(2,var(--columns,3)),minmax(0,1fr))}}
 @media(max-width:720px){
- header{padding:16px 0 0;grid-template-columns:1fr}.brand{grid-column:1}nav{grid-row:2;gap:22px;margin-top:10px}nav a{padding:8px 0}
+ header{padding:16px 0}
  .grid{grid-template-columns:minmax(0,1fr)}.columns{display:none}
  .chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -4vw;padding:4px 4vw 8px;scrollbar-width:none}.chip{flex:none;max-width:70vw;padding:9px 14px}
  .button,.field,.pair button{padding:10px 12px}.field{font-size:16px}input.field{flex:1;width:auto}
@@ -126,10 +129,10 @@ dialog::backdrop{background:#000b}
 </head>
 <body>
 <header>
-<div class="brand"><svg class="art" viewBox="647 69 1470 585" role="img" aria-label="Holmes">
+<div class="brand"><a href="/"><svg class="art" viewBox="647 69 1470 585" role="img" aria-label="Holmes">
   <clipPath id="letters"><path d="M640 60H2125V660H640V500H680V110H640z"/></clipPath>
   <g clip-path="url(#letters)"><image href="@HERO@" width="2172" height="724"/></g>
-</svg></div>
+</svg></a></div>
 <nav aria-label="Holmes"><a href="/bookmarks" aria-current="page">Bookmarks</a><a href="/">Settings</a></nav>
 </header>
 <main>
