@@ -34,12 +34,22 @@ export function emailProvider(env: Env): EmailProvider {
   if (!known) throw new Error("Missing or invalid HOLMES_EMAIL_PROVIDER")
   return known
 }
-const workerRefusals: Record<number, string> = {
+export const workerRefusals: Record<number, string> = {
   400: "The Email Worker rejected the message. Check the sender and recipient.",
   401: "The Email Worker rejected the secret. Use the same one in Holmes and Cloudflare.",
   403: "The Email Worker doesn't allow that sender or recipient. On the Workers Free plan, verify the recipient in Cloudflare first.",
   413: "The email is too large for the Email Worker.",
-  503: "The Email Worker isn't set up. Check its secret and email binding in Cloudflare.",
+  429: "The Email Worker or Cloudflare's sending limit is used up for now. Try again later.",
+  503: "The Email Worker isn't set up. In Cloudflare, set HOLMES_EMAIL_KEY to a generated key, not the example, and check its email binding. Save the same key in Holmes.",
+}
+// What Cloudflare told the Worker, when that says more than the status does.
+const workerCodes: Record<string, string> = {
+  E_SENDER_DOMAIN_NOT_AVAILABLE: "The sender's domain isn't set up in Cloudflare Email Sending.",
+  E_SENDER_DOMAIN_NOT_CONFIGURED: "The sender's domain isn't set up in Cloudflare Email Sending.",
+  E_EMAIL_SENDING_NOT_READY: "Cloudflare is still setting up the sender's domain.",
+  E_RECIPIENT_SUPPRESSED: "The sender or recipient is on Cloudflare's suppression list.",
+  E_ACCOUNT_SUSPENDED: "Cloudflare paused Email Sending for this account.",
+  E_DAILY_LIMIT_EXCEEDED: "Cloudflare's daily sending limit is reached.",
 }
 const refusals: Record<number, string> = {
   10000: "Cloudflare doesn't know that account ID.",
@@ -197,8 +207,11 @@ export function route(channel: Channel, env: Env, loopback?: string): Outbound {
         })
         if (worker && workerRefusals[response.status]) {
           // The Worker answers these before it sends. Another server's page could mean anything.
-          const problem = await response.json().catch(() => undefined) as { error?: unknown } | undefined
-          if (typeof problem?.error === "string") throw new Refused(workerRefusals[response.status]!)
+          const problem = await response.json().catch(() => undefined) as { error?: unknown; code?: unknown } | undefined
+          if (typeof problem?.error === "string") {
+            const code = String(problem.code)
+            throw new Refused(Object.hasOwn(workerCodes, code) ? workerCodes[code]! : workerRefusals[response.status]!)
+          }
         }
         if (!response.ok) throw new Error("Email unconfirmed")
         const data = await response.json() as { id?: string }

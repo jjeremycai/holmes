@@ -35,6 +35,10 @@ function jsonResponse(body: unknown, status = 200) {
 }
 const plainResponse = (body: string, status: number) => new Response(body, { status, headers: BASE_HEADERS })
 
+/** Long enough, and not an example or a few characters repeated. Any generated key passes. */
+const usableKey = (key: string) =>
+  key.length >= 16 && new Set(key).size > 4 && !/^(replace|change|your|example|insert|placeholder)([-_ ]|me|this|key|secret)/i.test(key)
+
 async function constantTimeEqual(a: string, b: string): Promise<boolean> {
   const encoder = new TextEncoder()
   const [ha, hb] = await Promise.all([
@@ -390,9 +394,9 @@ export default {
   async fetch(request: Request, env: Env, _ctx: WorkerExecutionContext): Promise<Response> {
     const secret = env.HOLMES_LIBRARY_KEY?.trim() ?? ""
     // The example in .dev.vars.example is public, so it is no key at all.
-    if (secret.length < 16 || secret.startsWith("replace-with-")) {
+    if (!usableKey(secret)) {
       return jsonResponse(
-        { error: "Set HOLMES_LIBRARY_KEY to your own secret of at least 16 characters before using the Holmes Bookmarks Worker." },
+        { error: "Set HOLMES_LIBRARY_KEY to your own generated secret (openssl rand -hex 32) before using the Holmes Bookmarks Worker." },
         503,
       )
     }

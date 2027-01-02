@@ -188,6 +188,9 @@ priv fn handle_library(fd: std.os.Fd, home: str, write: bool, body: str)
         if res.status == 401 || res.status == 403 {
             return respond(fd, "400 Bad Request", "text/plain", "Library rejected the key. Check HOLMES_LIBRARY_KEY.")
         }
+        if res.status == 503 {
+            return respond(fd, "400 Bad Request", "text/plain", "Your library isn't ready. Set HOLMES_LIBRARY_KEY in Cloudflare to a generated key, not the example, and check that its database migrations have run.")
+        }
         if res.status < 200 || res.status >= 300 {
             return respond(fd, "502 Bad Gateway", "text/plain", "Could not reach the bookmarks library.")
         }

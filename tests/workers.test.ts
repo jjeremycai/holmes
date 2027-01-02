@@ -235,3 +235,60 @@ test("email Worker authenticates bearer key, formats Billy sender and maps plan 
   )
   expect(restricted.status).toBe(403)
 })
+
+test("email Worker refuses weak keys, limits what a key can do and says when nothing was sent", async () => {
+  const key = "fedcba9876543210fedcba9876543210", origin = "https://holmes-email.example.workers.dev"
+  const sent: any[] = [], logs: string[] = []
+  let failCode = ""
+  const EMAIL = { async send(msg: any) {
+    if (failCode) throw Object.assign(new Error("reader@example.org refused"), { code: failCode })
+    sent.push(msg)
+    return { messageId: "1" }
+  } }
+  const call = async (path: string, body?: object, env: object = {}, secret = key, base = origin) =>
+    emailWorker.fetch(new Request(base + path, {
+      method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${secret}` }, body: body && JSON.stringify(body),
+    }), { EMAIL, HOLMES_EMAIL_KEY: secret, ...env }, ctx)
+  const mail = { from: "Billy <digest@example.org>", to: ["reader@example.org"], subject: "Holmes", text: "Hi" }
+
+  for (const weak of ["", "short", "replace-with-openssl-rand-hex-32", "Change-me-to-something", "your-secret-key-here", "a".repeat(64)]) {
+    expect((await call("/health", undefined, { HOLMES_EMAIL_KEY: weak }, weak || "x")).status).toBe(503)
+    expect((await call("/emails", mail, { HOLMES_EMAIL_KEY: weak }, weak || "x")).status).toBe(503)
+  }
+  for (let i = 0; i < 200; i++) {
+    const good = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(i % 2 ? "hex" : "base64")
+    expect((await call("/health", undefined, {}, good)).status).toBe(200)
+  }
+  expect((await call("/health", undefined, { HOLMES_EMAIL_KEY: key + "0" })).status).toBe(401)
+  expect((await call("/health", undefined, {}, key, "http://holmes-email.example.workers.dev")).status).toBe(400)
+  expect((await call("/health", undefined, {}, key, "http://localhost:8787")).status).toBe(200)
+
+  const full = { limit: async () => ({ success: false }) }, broken = { limit: async () => { throw Error("down") } }
+  expect((await call("/health", undefined, { KEY_LIMIT: full, HOLMES_EMAIL_KEY: key + "0" })).status).toBe(429)
+  expect((await call("/emails", mail, { SEND_LIMIT: full })).status).toBe(429)
+
+  for (const bad of [
+    { to: ["reader@example.org", "other@example.org"] }, { to: [] }, { to: "reader@example.org\r\nBcc: x@example.org" },
+    { from: "Billy\nBcc: x <digest@example.org>" }, { from: "Billy <digest@example.org\u0000>" },
+    { reply_to: "a@example.org\r\nX: y" }, { subject: "Holmes\r\nBcc: x@example.org" }, { subject: "Holmes\u0000" },
+  ]) expect((await call("/emails", { ...mail, ...bad })).status).toBe(400)
+  const only = { ALLOWED_TO: "other@example.org, Reader@example.org" }
+  expect((await call("/emails", { ...mail, to: ["stranger@example.org"] }, only)).status).toBe(403)
+  expect(sent).toHaveLength(0)
+  expect((await call("/emails", mail, { ...only, KEY_LIMIT: broken, SEND_LIMIT: broken })).status).toBe(200)
+  expect(sent).toHaveLength(1)
+
+  const realError = console.error
+  console.error = (line: string) => { logs.push(line) }
+  try {
+    for (const [code, status] of [["E_SENDER_NOT_VERIFIED", 403], ["E_RECIPIENT_SUPPRESSED", 403], ["E_DAILY_LIMIT_EXCEEDED", 429],
+      ["E_CONTENT_TOO_LARGE", 413], ["E_DELIVERY_FAILED", 502], ["E_INTERNAL_SERVER_ERROR", 502], ["constructor", 502]] as const) {
+      failCode = code
+      const answer = await call("/emails", mail)
+      expect(answer.status).toBe(status)
+      expect(await answer.text()).not.toContain("reader@")
+    }
+  } finally { console.error = realError }
+  expect(logs).toHaveLength(7)
+  expect(logs.join()).not.toContain("reader@")
+})

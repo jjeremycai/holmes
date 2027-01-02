@@ -1,18 +1,60 @@
-import type { EmailAddress, EmailMessageBuilder, Env, WorkerExecutionContext, WorkerExportedHandler } from "./types.ts"
+import type { EmailAddress, EmailMessageBuilder, Env, RateLimit, WorkerExecutionContext, WorkerExportedHandler } from "./types.ts"
 
 const MAX_BODY_BYTES = 524_288
-const BARE_ADDRESS = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
-const NAMED_ADDRESS = /^([^\r\n<>",;\\]{1,64})\s*<([^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+)>$/
+const BARE_ADDRESS = /^[^\s@,;<>\x00-\x1f\x7f]+@[^\s@,;<>\x00-\x1f\x7f]+\.[^\s@,;<>\x00-\x1f\x7f]+$/
+const NAMED_ADDRESS = /^([^<>]{1,64})<([^<>]+)>$/
+// Nothing here may start a new header line.
+const UNSAFE_NAME = /[\x00-\x1f\x7f<>",;\\]/
+const CONTROL = /[\x00-\x1f\x7f]/
+
+// Cloudflare turned these down, so nothing was sent. Holmes can then say so and offer to
+// send again. Any other failure might have happened after sending.
+const REFUSED: Record<string, { status: number; error: string }> = {
+  E_VALIDATION_ERROR: { status: 400, error: "Cloudflare rejected the message." },
+  E_SENDER_NOT_VERIFIED: { status: 403, error: "The sender isn't allowed by the Worker's email binding." },
+  E_SENDER_DOMAIN_NOT_AVAILABLE: { status: 403, error: "The sender's domain isn't set up in Cloudflare Email Sending." },
+  E_SENDER_DOMAIN_NOT_CONFIGURED: { status: 403, error: "The sender's domain isn't set up in Cloudflare Email Sending." },
+  E_EMAIL_SENDING_NOT_READY: { status: 403, error: "Cloudflare is still setting up the sender's domain." },
+  E_RECIPIENT_NOT_ALLOWED: { status: 403, error: "The recipient isn't allowed by the Worker's email binding, or isn't verified." },
+  E_RECIPIENT_PLAN_RESTRICTED: {
+    status: 403, error: "Recipient is not a verified destination address on your Cloudflare account (Workers Free restriction).",
+  },
+  E_RECIPIENT_SUPPRESSED: { status: 403, error: "The sender or recipient is on Cloudflare's suppression list." },
+  E_ACCOUNT_SUSPENDED: { status: 403, error: "Cloudflare paused Email Sending for this account." },
+  E_CONTENT_TOO_LARGE: { status: 413, error: "The email is too large for Cloudflare." },
+  E_RATE_LIMIT_EXCEEDED: { status: 429, error: "Cloudflare's sending rate is reached." },
+  E_DAILY_LIMIT_EXCEEDED: { status: 429, error: "Cloudflare's daily sending limit is reached." },
+}
 
 const HEADERS = {
   "Cache-Control": "private, no-store",
   "Content-Type": "application/json; charset=utf-8",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
+  "X-Robots-Tag": "noindex, nofollow",
 }
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: HEADERS })
+}
+
+/** Long enough, and not an example or a few characters repeated. Any generated key passes. */
+const usableKey = (key: string) =>
+  key.length >= 16 && new Set(key).size > 4 && !/^(replace|change|your|example|insert|placeholder)([-_ ]|me|this|key|secret)/i.test(key)
+
+/** Cloudflare's own counter. It is per location and approximate, so it slows an attacker but isn't the lock. */
+async function allowed(limit: RateLimit | undefined, key: string): Promise<boolean> {
+  try {
+    return !limit || (await limit.limit({ key })).success
+  } catch {
+    return true
+  }
+}
+
+/** One address or several separated by commas. Empty allows any. */
+const listed = (list: string | undefined, address: string) => {
+  const names = (list ?? "").toLowerCase().split(",").map((name) => name.trim()).filter(Boolean)
+  return !names.length || names.includes(address.toLowerCase())
 }
 
 async function constantTimeEqual(a: string, b: string): Promise<boolean> {
@@ -68,14 +110,14 @@ function parseSender(raw: unknown): { sender: string | EmailAddress; email: stri
     if (named) {
       const name = named[1]!.trim()
       const email = named[2]!
-      return { sender: name ? { email, name } : email, email }
+      if (BARE_ADDRESS.test(email) && !UNSAFE_NAME.test(name)) return { sender: name ? { email, name } : email, email }
     }
   } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const obj = raw as { email?: unknown; address?: unknown; name?: unknown }
     const emailRaw = typeof obj.email === "string" ? obj.email : typeof obj.address === "string" ? obj.address : ""
     const email = emailRaw.trim()
     const name = typeof obj.name === "string" ? obj.name.trim() : ""
-    if (BARE_ADDRESS.test(email) && !/[\r\n<>",;\\]/.test(name) && name.length <= 64) {
+    if (BARE_ADDRESS.test(email) && !UNSAFE_NAME.test(name) && name.length <= 64) {
       return { sender: name ? { email, name } : email, email }
     }
   }
@@ -84,7 +126,8 @@ function parseSender(raw: unknown): { sender: string | EmailAddress; email: stri
 
 function parseRecipients(raw: unknown): string[] {
   const list = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : []
-  if (!list.length || list.length > 50) throw new Error("Provide 1 to 50 recipient addresses.")
+  // Holmes writes to one person. More would only help someone who stole the key.
+  if (list.length !== 1) throw new Error("Provide one recipient address.")
   return list.map((entry) => {
     if (typeof entry !== "string" || !BARE_ADDRESS.test(entry.trim())) {
       throw new Error("Invalid recipient address.")
@@ -108,11 +151,19 @@ function plainTextToHtml(text: string): string {
 export default {
   async fetch(request: Request, env: Env, _ctx: WorkerExecutionContext): Promise<Response> {
     const secret = env.HOLMES_EMAIL_KEY?.trim() ?? ""
-    if (secret.length < 16) {
+    if (!usableKey(secret)) {
       return json(
-        { error: "Set HOLMES_EMAIL_KEY (at least 16 characters) before using the Holmes Email Worker." },
+        { error: "Set HOLMES_EMAIL_KEY to your own generated secret (openssl rand -hex 32) before using the Holmes Email Worker." },
         503,
       )
+    }
+
+    const url = new URL(request.url)
+    if (url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+      return json({ error: "Use https." }, 400)
+    }
+    if (!(await allowed(env.KEY_LIMIT, request.headers.get("CF-Connecting-IP") ?? "unknown"))) {
+      return json({ error: "Too many requests. Wait a minute, then try again." }, 429)
     }
 
     const auth = request.headers.get("Authorization") ?? ""
@@ -121,7 +172,6 @@ export default {
       return json({ error: "Unauthorized." }, 401)
     }
 
-    const url = new URL(request.url)
     const method = request.method.toUpperCase()
 
     if (url.pathname === "/health" && method === "GET") {
@@ -160,17 +210,15 @@ export default {
       return json({ error: err instanceof Error ? err.message : "Invalid address." }, 400)
     }
 
-    const allowedFrom = env.ALLOWED_FROM?.trim().toLowerCase()
-    if (allowedFrom && senderInfo.email.toLowerCase() !== allowedFrom) {
+    if (!listed(env.ALLOWED_FROM, senderInfo.email)) {
       return json({ error: "Sender address is not permitted by ALLOWED_FROM." }, 403)
     }
-    const allowedTo = env.ALLOWED_TO?.trim().toLowerCase()
-    if (allowedTo && recipients.some((r) => r.toLowerCase() !== allowedTo)) {
+    if (recipients.some((recipient) => !listed(env.ALLOWED_TO, recipient))) {
       return json({ error: "Recipient address is not permitted by ALLOWED_TO." }, 403)
     }
 
     const subject = typeof payload.subject === "string" ? payload.subject.trim() : ""
-    if (!subject || subject.length > 256 || /[\r\n]/.test(subject)) {
+    if (!subject || subject.length > 256 || CONTROL.test(subject)) {
       return json({ error: "Invalid subject." }, 400)
     }
 
@@ -188,11 +236,16 @@ export default {
       replyTo = rawReply.trim()
     }
 
+    // Whoever holds the key, this is all it can send.
+    if (!(await allowed(env.SEND_LIMIT, "send"))) {
+      return json({ error: "Too many emails. Wait a minute, then try again." }, 429)
+    }
+
     try {
       const html = typeof payload.html === "string" && payload.html.trim() ? payload.html : plainTextToHtml(text)
       const message: EmailMessageBuilder = {
         from: senderInfo.sender,
-        to: recipients.length === 1 ? recipients[0]! : recipients,
+        to: recipients[0]!,
         subject,
         text,
         html,
@@ -205,22 +258,10 @@ export default {
       return json({ id: result.messageId })
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : ""
-      if (code === "E_RECIPIENT_PLAN_RESTRICTED") {
-        return json(
-          {
-            error:
-              "Recipient is not a verified destination address on your Cloudflare account (Workers Free restriction).",
-          },
-          403,
-        )
-      }
-      console.error(
-        JSON.stringify({
-          message: "holmes-email send failed",
-          code,
-          error: error instanceof Error ? error.message : "Unknown error",
-        }),
-      )
+      // Cloudflare's own message can name the addresses, so only its code is logged.
+      console.error(JSON.stringify({ message: "holmes-email send failed", code: /^E_[A-Z_]{1,60}$/.test(code) ? code : "unknown" }))
+      const refused = Object.hasOwn(REFUSED, code) ? REFUSED[code] : undefined
+      if (refused) return json({ error: refused.error, code }, refused.status)
       return json({ error: "Email delivery failed." }, 502)
     }
   },
