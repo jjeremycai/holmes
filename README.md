@@ -4,6 +4,10 @@
 
 Use X through your agents. You get a digest instead of a feed, and you post without seeing how it did.
 
+![The Holmes Bookmarks page in a dark theme. Search and folders with counts are on the left. A three-column grid of saved posts shows pictures of pottery, a harbour, mountains and a poster.](assets/bookmarks.webp)
+
+<sub>The Bookmarks page, with invented people, posts and pictures.</sub>
+
 - **Digest.** An agent reads your home timeline and mentions through the X API or your browser, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
 - **Post.** You tell an agent what to post. The API publishes your approved words and returns the link. In a browser, you review the draft and send it yourself.
 - **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks. You can also let each digest bookmark a few posts that match your interests. That's off until you turn it on.
@@ -235,10 +239,6 @@ Holmes can send two emails: the digest, and [your new bookmarks](#6-search-your-
 For chat replies, register the webhook URLs with each provider and start the local listener. For email replies, enable **Let an agent handle replies** and enter a mailbox your agent can read. Set up the replies routine under **Connect an agent**. See [channel setup](channels/README.md) for access checks, forwarding and optional CLI operation.
 
 ### 6. Search your bookmarks
-
-![The Holmes Bookmarks page, with search and folders on the left and a grid of saved posts with pictures](assets/bookmarks.webp)
-
-<sub>Invented posts and pictures.</sub>
 
 Open **Bookmarks** in the control panel, or select the Holmes wordmark. The page needs Bun and both dependency sets, like the rest of the panel.
 
