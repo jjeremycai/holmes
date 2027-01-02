@@ -7,7 +7,7 @@ Use X through your agents. You get a digest instead of a feed, and you post with
 - **Digest.** An agent reads your home timeline and mentions through the X API or your browser, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
 - **Post.** You tell an agent what to post. The API publishes your approved words and returns the link. In a browser, you review the draft and send it yourself.
 - **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks. You can also let each digest bookmark a few posts that match your interests. That's off until you turn it on.
-- **Search what you saved.** The Bookmarks page keeps a copy of your bookmarks on your computer. Search as you type, sort them into folders and email yourself the new ones.
+- **Search what you saved.** The Bookmarks page keeps a copy of your bookmarks on your computer. Search as you type, [sort them into folders](#6-search-your-bookmarks) and email yourself the new ones.
 - **Message.** Ask an agent to read your DMs, or send one with the exact words and recipient you approve. X is moving DMs to encrypted X Chat, which Holmes can only reach through your browser.
 - **Notifications.** The browser covers the whole tab. The API only has mentions, and Holmes says so.
 
@@ -15,7 +15,7 @@ Use X through your agents. You get a digest instead of a feed, and you post with
 
 The settings page runs on your computer. Pick browser or API for each task.
 
-The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. The agent still chooses the posts and writes the digest.
+The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The Bookmarks page and the optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. The agent still chooses the posts and writes the digest.
 
 It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can use it. [Grok Bot](#use-it-with-grok-bot) is one of them, and you don't need it. By default everything stays in one folder on your computer.
 
@@ -38,7 +38,7 @@ You bring your own developer app and pay X directly. Browser reads have no X API
 | Send a direct message | $0.015, plus $0.010 to look up the recipient |
 | Read one of your own bookmarks, through an app you own | $0.001 |
 
-The Bookmarks page calls X only when you choose **Check for new bookmarks** (**Check X** the first time) or **Get older bookmarks**. It asks for authors and pictures, so those rates apply too. The first check reads up to 100 bookmarks: $0.10, plus up to $1.00 for authors and $0.005 per picture or video. Later checks start at 20 and read more only if none of those is already saved. X says it charges once a day for the same item, but doesn't guarantee it.
+The Bookmarks page calls X only when you choose **Check for new bookmarks** (**Check X** the first time) or **Get older bookmarks**. It asks for authors and pictures, so those rates apply too. The first check reads up to 100 bookmarks: $0.10, plus up to $1.00 for authors and $0.005 per picture or video. Later checks start at 20, then read 100 at a time only until one you've already saved turns up. Searching, filing and importing cost nothing. X says it charges once a day for the same item, but doesn't guarantee it.
 
 The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions and 20 bookmarks. For an app owner, that comes to $0.08 before authors and media if every result is new. Author expansions can add $0.01 per distinct user, including the authors of bookmarks. Check your developer account for current pricing and set a spending limit before scheduling runs.
 
@@ -47,10 +47,11 @@ The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions
 Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). On Apple Silicon, install the Xcode command line tools. On Linux you need Clang, libcurl and OpenSSL development headers. The native server uses libcurl for HTTPS and the system SHA-256 implementation for sign-in.
 
 ```sh
-# From the root of this checkout
+git clone https://github.com/jjeremycai/holmes
+cd holmes
 blood pkg fetch
 blood build -o holmes
-# For the control panel and agent replies, install Bun and both dependency sets
+# For the control panel, Bookmarks, delivery and agent replies, install Bun and both dependency sets
 bun install --frozen-lockfile
 (cd channels && bun install --frozen-lockfile)
 # Optional local launcher on macOS
@@ -59,7 +60,9 @@ mac/install.sh
 
 ### Choose how Holmes uses X
 
-Open **Holmes** from Applications, or run `./holmes settings` and open [the control panel](http://127.0.0.1:4817/). The Mac launcher uses the executable and dependencies in this checkout. Keep the folder in place. Closing the tab leaves the service running. Reopen Holmes after restarting your Mac. Start the listener and automatic delivery again if needed. An alternate port is available via `./holmes settings 0`.
+Open **Holmes** from Applications, or run `./holmes settings` and open [the control panel](http://127.0.0.1:4817/). The Mac launcher uses the executable and dependencies in this checkout. Keep the folder in place. Closing the tab leaves the service running. Reopen Holmes after restarting your Mac. Start the listener and automatic delivery again if needed. To use another port, add it, as in `./holmes settings 4818`. `0` picks a free one.
+
+On a wide window, **Bookmarks** and **Settings** are in the sidebar. On a narrow window or phone they're at the top right.
 
 | Task | Browser | API |
 | --- | --- | --- |
@@ -128,7 +131,7 @@ and design. I always want to see posts from @someone. No politics.
 | `holmes mcp [MODE]` | Prints the MCP configuration. Defaults to `feed`, or `read` when Bookmark matches is on. |
 | `holmes set feed=browser posting=api` | Saves how Holmes uses X. Also takes `bookmarks`, `messages`, `saves` and `browser`. |
 | `holmes routine` | Prints the digest prompt to schedule. |
-| `holmes bookmarks COUNT [CURSOR]` | Prints one page of 1 to 100 bookmarks, as X sends it. The Bookmarks page uses it. Each run can cost credits. |
+| `holmes bookmarks COUNT [CURSOR]` | Prints one page of 1 to 100 bookmarks, as X sends it. Pass the `next_token` from one page as `CURSOR` to get the next. Needs Bookmarks set to API and a sign-in. Each run can cost credits. The Bookmarks page uses it. |
 
 These are commands, not MCP tools, so an agent reading X through Holmes can't use them to change its own access. You still create the X app and approve the sign-in. Use a different agent for setup than the one that reads your feed on a schedule.
 
@@ -198,29 +201,63 @@ For **browser reads**, give your signed-in agent only `read` and schedule [the o
 
 ### 5. Deliver the digest
 
-Open **Digest delivery**. Choose email, Telegram, Slack, Twilio SMS, Photon or Linq. Email goes through Resend, Cloudflare Email Sending, or [your own Gmail through an agent](channels/README.md#send-from-gmail-with-an-agent). Save each provider’s credentials and your destinations, then select **Test connection**. Each enabled service gets a copy. Preview a saved digest or enable automatic delivery for future digests.
+Open **Digest delivery**. Choose email, Telegram, Slack, Twilio SMS, Photon or Linq. Save each provider’s credentials and your destinations, then select **Test connection**. Each enabled service gets a copy. Preview a saved digest or enable automatic delivery for future digests.
+
+Holmes can send two emails: the digest, and [your new bookmarks](#6-search-your-bookmarks) when you ask for them. Choose how both go out:
+
+| Send with | You need | Limits |
+| --- | --- | --- |
+| [Resend](https://resend.com) (default) | A verified domain and an API key | Holmes knows Resend accepted the email, not that it arrived. |
+| [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/) | A domain set up for sending, your account ID and an API token that can send | The same. On the Workers Free plan it only sends to addresses verified in your account. |
+| [Gmail through your agent](channels/README.md#send-from-gmail-with-an-agent) | An agent connected to your Gmail, such as Grok Bot | Plain text only. The agent sends it, and Holmes knows only what the agent reports. |
 
 For chat replies, register the webhook URLs with each provider and start the local listener. For email replies, enable **Let an agent handle replies** and enter a mailbox your agent can read. Set up the replies routine under **Connect an agent**. See [channel setup](channels/README.md) for access checks, forwarding and optional CLI operation.
 
 ### 6. Search your bookmarks
 
-Open **Bookmarks** in the control panel, or select the Holmes wordmark. **Settings** is at the bottom of the sidebar, or at the top right on a narrow window or phone. The page needs Bun and both dependency sets, like the rest of the panel.
+![The Holmes Bookmarks page, with search and folders on the left and a grid of saved posts with pictures](assets/bookmarks.webp)
 
-- **Add bookmarks.** Choose **Check X** or **Import a file**. Once you have some, both are in the **⋯** menu. The file is a JSON list of bookmarks. A file needs an `id` or `tweetId` for each one, and can include `url`, `text`, `authorName`, `authorHandle`, `authorAvatar`, `postedAt`, `archivedAt`, `images`, `folders`, `originalText` and X's `entities.urls`. Each image takes a `url`, `type`, `description`, `width` and `height`. Only pictures on `pbs.twimg.com` are shown. Importing the same file twice adds nothing.
-- **Search.** Every word has to match the start of a word in the post, its author or its folders. Accents don't matter. Chinese, Japanese and Thai match anywhere in the text. You can also paste a post's link. Press `/` to jump to the search box.
-- **Folders.** On a wide window they're listed on the left, under search. On a narrow window or a phone they're a row under the search bar. To delete one, select it and open the **⋯** menu. Its bookmarks stay. Folders exist only in Holmes. They don't change your folders on X, and X's folders aren't read.
-- **Email.** **Email me new bookmarks**, in the **⋯** menu, sends up to 10 of the posts found since the last one, through the email set up under **Digest delivery**. You see it before it goes. Imported and older posts don't count as new.
+<sub>Invented posts and pictures.</sub>
 
-Holmes keeps the text, author, dates, links, folders, and each picture's address, size and description in `~/.holmes/bookmarks/archive.sqlite`, readable only by your user account. Delete the `bookmarks` folder to start over. Removing a bookmark on X doesn't remove it here. X doesn't say when you saved a post, so Holmes keeps X's order and leaves the date out. Pictures load from X when you look at them, and a video opens on X.
+Open **Bookmarks** in the control panel, or select the Holmes wordmark. The page needs Bun and both dependency sets, like the rest of the panel.
 
-Pictures aren't copied. The page loads them from `pbs.twimg.com`, so X can see your IP address when it does. A check takes up to a minute, and search waits for it.
+- **Add bookmarks.** Choose **Check X** or [import a file](#import-a-file). Once you have some, both are in the **⋯** menu, along with **Get older bookmarks**, which reads 100 more. A check can take most of a minute, and search waits for it.
+- **Search.** It's keyword search on your computer. Every word has to match the start of a word in the post, its author or its folders. Accents don't matter. Chinese, Japanese and Thai match anywhere in the text. You can also paste a post's link. Press `/` to jump to the search box.
+- **Folders.** Open a post to file it in one or more folders. To delete a folder, select it and open the **⋯** menu. Its bookmarks stay. Folders exist only in Holmes. They don't change your folders on X, and X's folders aren't read.
+- **Filter and layout.** **Filter** sets the order, shows only posts with pictures and picks two to four columns. Switch between a grid of cards and a compact index. On a phone, that switch is in **Filter** too.
+- **Email.** **Email me new bookmarks**, in the **⋯** menu, sends up to 10 of the posts that checks have found since the last one. You see it before it goes. Imported and older posts don't count as new.
+
+Holmes keeps the text, author, dates, links, folders, and each picture's address, size and description in `~/.holmes/bookmarks/archive.sqlite`, readable only by your user account. Delete the `bookmarks` folder to start over. Removing a bookmark on X doesn't remove it here. X doesn't say when you saved a post, so Holmes keeps X's order and leaves the date out.
+
+Pictures aren't copied. The page loads them from `pbs.twimg.com`, so X can see your IP address when it does. Videos open on X.
+
+#### Import a file
+
+The file is JSON, under 100 MB: a list of bookmarks, or an object with a `bookmarks` list. Only the ID is required. Importing the same file twice adds nothing.
+
+```json
+[
+  {
+    "id": "1900000000000000001",
+    "text": "Iron wash over celadon, cone 6.",
+    "authorName": "Mara Lindqvist",
+    "authorHandle": "example",
+    "postedAt": "2026-12-30T09:00:00Z",
+    "archivedAt": "2026-12-31T09:00:00Z",
+    "folders": ["Glazes"]
+  }
+]
+```
+
+`tweetId` works in place of `id`. An ID that isn't a number also needs the post's `url`. You can add `authorAvatar`, `originalText` for a translated post, X's `entities.urls`, and up to 20 `images`, each with a `url`, `type`, `width`, `height` and `description`. Only pictures on `pbs.twimg.com` are kept.
 
 ## Safety
 
 - **Posts can try to give your agent orders.** That's why the server used while reading X has no way to post. The `read` server can add bookmarks. The `feed` server has no X write tools. Direct messages have their own read-only server, so an agent reading public posts can't see them through Holmes. Both can spend API credits. Keep both separate from the posting server.
 - **This isn't a sandbox.** An agent that can run commands on your computer can start the posting server itself, or read your sign-in from `~/.holmes`. Don't give your reading agent a terminal.
 - **Your sign-in** is stored in `~/.holmes/x-login.json`, readable only by your user account. To disconnect, delete that file and remove the app in X under **Settings > Security and account access > Apps and sessions**.
-- **The email step is separate too.** If an agent sends your digest from Gmail, put that in its own routine with only the `holmes-mail` server. The text still quotes strangers' posts, and Holmes can't control what an agent does with your mailbox.
+- **The email step is separate too.** If an agent sends your digest from Gmail, put that in its own routine, with your Gmail and only the `holmes-mail` server from Holmes. The text still quotes strangers' posts, and Holmes can't control what an agent does with your mailbox. A separate routine lowers that risk and doesn't remove it.
+- **Email and chat credentials** go in your system's credential store through Bun, which is Keychain on macOS. They're kept separately for each Holmes folder, and the panel never shows them again. Remove them with **Forget credentials**.
 - **Failed posts and messages aren't retried.** If X doesn't confirm one, Holmes says so and tells the agent to check before trying again.
 
 ## Run it somewhere else
@@ -229,24 +266,21 @@ Pictures aren't copied. The page loads them from `pbs.twimg.com`, so X can see y
 
 ## Develop
 
+[Set it up](#set-it-up) first, including both dependency sets. Then check the native server:
+
 ```sh
 blood check
 blood lint
 blood test
 blood build -o holmes
-# For the control panel and agent replies, install Bun and both dependency sets
-bun install --frozen-lockfile
-(cd channels && bun install --frozen-lockfile)
-# Optional local launcher on macOS
-mac/install.sh
 ```
 
-To compare with the original implementation, install Bun 1.5, Python 3.10+ and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
+The other checks need Bun 1.5, Python 3.10+ and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
 
 ```sh
-bun install --frozen-lockfile
 bun run check
 bun test ./tests
+(cd channels && bun run check && bun test)
 python3 tests/parity.py
 ```
 

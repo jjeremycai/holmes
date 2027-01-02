@@ -2,7 +2,7 @@
 
 Send the newest saved digest by email, Telegram, Slack, Twilio SMS, Photon or Linq. In chat, reply to ask for the latest digest, pause delivery or leave a note. The adapters are TypeScript and run in a separate Bun process. They send when you run the command or turn on automatic delivery in settings. The digest itself runs on your agent's schedule. They read saved files and have no X tools.
 
-The control panel's Bookmarks page runs here too. It keeps its archive in `$HOLMES_HOME/bookmarks/archive.sqlite` and reads X through the `holmes bookmarks` command, so this process never sees your X sign-in.
+The control panel's Bookmarks page runs here too. It keeps its archive in `$HOLMES_HOME/bookmarks/archive.sqlite` and reads X through the `holmes bookmarks` command, so this process never sees your X sign-in. [Using it](../README.md#6-search-your-bookmarks) is covered in the main README.
 
 Holmes uses the MIT-licensed [Vercel Chat SDK](https://github.com/vercel/chat) with its [Telegram](https://chat-sdk.dev/adapters/official/telegram), [Slack](https://chat-sdk.dev/adapters/official/slack) and [Twilio](https://chat-sdk.dev/adapters/official/twilio) packages. Vercel hosting is optional. This service needs a persistent local filesystem.
 
