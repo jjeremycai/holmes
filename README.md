@@ -38,7 +38,7 @@ You bring your own developer app and pay X directly. Browser reads have no X API
 | Send a direct message | $0.015, plus $0.010 to look up the recipient |
 | Read one of your own bookmarks, through an app you own | $0.001 |
 
-The Bookmarks page calls X only when you choose **Check X** or **Get older bookmarks from X**. It asks for authors and pictures, so those rates apply too. The first check reads up to 100 bookmarks: $0.10, plus up to $1.00 for authors and $0.005 per picture or video. Later checks start at 20 and read more only if none of those is already saved. X says it charges once a day for the same item, but doesn't guarantee it.
+The Bookmarks page calls X only when you choose **Check for new bookmarks** (**Check X** the first time) or **Get older bookmarks**. It asks for authors and pictures, so those rates apply too. The first check reads up to 100 bookmarks: $0.10, plus up to $1.00 for authors and $0.005 per picture or video. Later checks start at 20 and read more only if none of those is already saved. X says it charges once a day for the same item, but doesn't guarantee it.
 
 The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions and 20 bookmarks. For an app owner, that comes to $0.08 before authors and media if every result is new. Author expansions can add $0.01 per distinct user, including the authors of bookmarks. Check your developer account for current pricing and set a spending limit before scheduling runs.
 
@@ -84,7 +84,7 @@ The separate profiles live in `~/.holmes/browsers`. Delete a profile's folder to
 
 **Direct messages.** From January 1, 2027, [X upgrades eligible one-to-one chats to encrypted X Chat](https://docs.x.com/xchat/migrate-from-legacy-dms). The older API that Holmes uses still covers past unencrypted messages from the last 30 days and people without X Chat keys. It can't read or send in encrypted chats. Browser is the default for that reason.
 
-**The Bookmarks page** follows the Bookmarks choice. On API, **Check X** reads your newest bookmarks. On Browser, Holmes never calls the X API from that page, and you can still import a file and search what's there.
+**The Bookmarks page** follows the Bookmarks choice. On API, **Check for new bookmarks** reads your newest ones. On Browser, Holmes never calls the X API from that page, and you can still import a file and search what's there.
 
 **Bookmark matches.** When on, an agent using `read` can bookmark posts during a digest with `bookmark_match`. Holmes allows three in any six hours, across all your agents, and the agent has to quote words from your saved interests. Holmes can't check that the post really fits. The `feed` server never gets this tool.
 
@@ -206,12 +206,12 @@ For chat replies, register the webhook URLs with each provider and start the loc
 
 Open **Bookmarks** at the top of the control panel. It needs Bun and both dependency sets, like the rest of the panel.
 
-- **Add bookmarks.** Choose **Check X**, or **Import a file** with a JSON list of bookmarks. A file needs an `id` or `tweetId` for each one, and can include `url`, `text`, `authorName`, `authorHandle`, `authorAvatar`, `postedAt`, `archivedAt`, `images` and `folders`. Importing the same file twice adds nothing.
+- **Add bookmarks.** Choose **Check X** or **Import a file**. Once you have some, both are in the **⋯** menu. The file is a JSON list of bookmarks. A file needs an `id` or `tweetId` for each one, and can include `url`, `text`, `authorName`, `authorHandle`, `authorAvatar`, `postedAt`, `archivedAt`, `images`, `folders`, `originalText` and X's `entities.urls`. Each image takes a `url`, `type`, `description`, `width` and `height`. Only pictures on `pbs.twimg.com` are shown. Importing the same file twice adds nothing.
 - **Search.** Every word has to match the start of a word in the post, its author or its folders. Accents don't matter. Chinese, Japanese and Thai match anywhere in the text. You can also paste a post's link. Press `/` to jump to the search box.
 - **Folders.** They exist only in Holmes. They don't change your folders on X, and X's folders aren't read.
-- **Email.** **Email new bookmarks** sends up to 10 of the posts found since the last one, through the email set up under **Digest delivery**. You see it before it goes. Imported and older posts don't count as new.
+- **Email.** **Email me new bookmarks**, in the **⋯** menu, sends up to 10 of the posts found since the last one, through the email set up under **Digest delivery**. You see it before it goes. Imported and older posts don't count as new.
 
-Holmes keeps the text, author, dates, picture links and folders in `~/.holmes/bookmarks/archive.sqlite`, readable only by your user account. Delete the `bookmarks` folder to start over. Removing a bookmark on X doesn't remove it here. X doesn't say when you saved a post, so Holmes keeps X's order and leaves the date out.
+Holmes keeps the text, author, dates, links, folders, and each picture's address, size and description in `~/.holmes/bookmarks/archive.sqlite`, readable only by your user account. Delete the `bookmarks` folder to start over. Removing a bookmark on X doesn't remove it here. X doesn't say when you saved a post, so Holmes keeps X's order and leaves the date out. Pictures load from X when you look at them, and a video opens on X.
 
 Pictures aren't copied. The page loads them from `pbs.twimg.com`, so X can see your IP address when it does. A check takes up to a minute, and search waits for it.
 
