@@ -11,9 +11,9 @@ Use X through your agents. You get a digest instead of a feed, and you post with
 - **Message.** Ask an agent to read your DMs, or send one with the exact words and recipient you approve. X is moving DMs to encrypted X Chat, which Holmes can only reach through your browser.
 - **Notifications.** The browser covers the whole tab. The API only has mentions, and Holmes says so.
 
-![The Holmes settings page, with a choice of browser or API for the feed, bookmarks, posting and direct messages](assets/settings.webp)
+![The Holmes settings page, with Grok Bot, browser or API for the feed and bookmarks, and browser or API for posting and direct messages](assets/settings.webp)
 
-The settings page runs on your computer. Pick browser or API for each task.
+The settings page runs on your computer. Pick browser or API for each task. The feed and bookmarks can also go through Grok Bot.
 
 The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The Bookmarks page and the optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. The agent still chooses the posts and writes the digest.
 
@@ -24,7 +24,7 @@ It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that sp
 
 ## What it costs
 
-You bring your own developer app and pay X directly. Browser reads have no X API fee. Both digest modes can fetch your bookmarks. The API feed also requests authors and optionally media. [X lists these rates](https://docs.x.com/x-api/getting-started/pricing) and can change them.
+You bring your own developer app and pay X directly. Browser and [Grok Bot](#read-x-through-grok-bot) reads have no X API fee. Grok Bot uses your Grok plan. Both digest modes can fetch your bookmarks. The API feed also requests authors and optionally media. [X lists these rates](https://docs.x.com/x-api/getting-started/pricing) and can change them.
 
 | Action | Price |
 | --- | --- |
@@ -64,10 +64,12 @@ Open **Holmes** from Applications, or run `./holmes settings` and open [the cont
 
 On a wide window, **Bookmarks** and **Settings** are in the sidebar. On a narrow window or phone they're at the top right.
 
+The feed and bookmarks have a third choice, [Grok Bot](#read-x-through-grok-bot). Posting and direct messages don't.
+
 | Task | Browser | API |
 | --- | --- | --- |
 | Feed and notifications | Your agent opens Following and the notifications tab. | Holmes requests the timeline and mentions directly. X has no API for follows, likes, reposts or its own notices, so those are missing. |
-| Bookmarks | Your agent reads or saves bookmarks. This also skips the API call when starting a digest. | Holmes fetches up to 20 bookmarks at the start of a digest. It can also read or save them on request. |
+| Bookmarks | Your agent reads or saves bookmarks. This also skips the API call when starting a digest, as Grok Bot does. | Holmes fetches up to 20 bookmarks at the start of a digest. It can also read or save them on request. |
 | Posting | Your agent opens a draft for you to review and submit. | Holmes publishes the exact post or reply you approved. |
 | Direct messages | Your agent reads them in X. To send, it fills in the message and you press Send. | Holmes reads and sends unencrypted messages only. |
 
@@ -80,14 +82,13 @@ On a wide window, **Bookmarks** and **Settings** are in the sidebar. On a narrow
 | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/advanced-usage.md#user-data-directory) | A separate Chrome profile signed in only to X. Attaching it to your normal profile would expose every open window. |
 | [agent-browser](https://agent-browser.dev/sessions) | A separate profile signed in only to X, in its own copy of Chrome. |
 | [Blood Browser](https://github.com/context-dot-dev/blood-browser) (experimental) | It doesn't yet. In our test of version 0.1.14, X never got past its loading screen. Other sites load, so an agent can use it for linked articles while Holmes uses the API. It hasn't had a security audit. |
-| [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) | The browser on Grok Bot's own cloud computer, signed in to X there. Only for a Holmes [installed on that computer](#use-it-with-grok-bot). |
 | Another browser | Any agent that runs local MCP servers and controls a browser signed in to X, such as Browser Use, Claude in Chrome, ChatGPT in Chrome or Grok's built-in browser. |
 
 The separate profiles live in `~/.holmes/browsers`. Delete a profile's folder to remove its X sign-in from this computer.
 
 **Direct messages.** From January 1, 2027, [X upgrades eligible one-to-one chats to encrypted X Chat](https://docs.x.com/xchat/migrate-from-legacy-dms). The older API that Holmes uses still covers past unencrypted messages from the last 30 days and people without X Chat keys. It can't read or send in encrypted chats. Browser is the default for that reason.
 
-**The Bookmarks page** follows the Bookmarks choice. On API, **Check for new bookmarks** reads your newest ones. On Browser, Holmes never calls the X API from that page, and you can still import a file and search what's there.
+**The Bookmarks page** follows the Bookmarks choice. On API, **Check for new bookmarks** reads your newest ones. On Browser or Grok Bot, Holmes never calls the X API from that page, and you can still import a file and search what's there.
 
 **Bookmark matches.** When on, an agent using `read` can bookmark posts during a digest with `bookmark_match`. Holmes allows three in any six hours, across all your agents, and the agent has to quote words from your saved interests. Holmes can't check that the post really fits. The `feed` server never gets this tool.
 
@@ -95,7 +96,7 @@ Choose **Save choices** to apply the settings to the native servers sharing this
 
 For scheduled digests, use `feed` with [the connection-aware prompt](prompts/routed.md). Your agent needs a browser signed in to X for any browser tasks. Holmes returns instructions and links for those tasks. It never switches to the other connection if one fails. Existing routines with hardcoded browser instructions and hosted web adapters run independently.
 
-Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API and offers posts only. **Use defaults** selects Browser for the feed and direct messages, API for bookmarks and posting, Aside as the browser, and leaves Bookmark matches off. You still need to save. Settings saved by an older version keep working with those defaults for the new choices.
+Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API and offers posts only. Holmes calls the X API for a task only when its choice is exactly API. **Use defaults** selects Browser for the feed and direct messages, API for bookmarks and posting, Aside as the browser, and leaves Bookmark matches off. You still need to save. Settings saved by an older version keep working with those defaults for the new choices.
 
 ### 1. Connect X
 
@@ -129,7 +130,7 @@ and design. I always want to see posts from @someone. No politics.
 | Command | What it does |
 | --- | --- |
 | `holmes mcp [MODE]` | Prints the MCP configuration. Defaults to `feed`, or `read` when Bookmark matches is on. |
-| `holmes set feed=browser posting=api` | Saves how Holmes uses X. Also takes `bookmarks`, `messages`, `saves` and `browser`. |
+| `holmes set feed=browser posting=api` | Saves how Holmes uses X. `feed` and `bookmarks` also accept `grok-bot`. Also takes `bookmarks`, `messages`, `saves` and `browser`. |
 | `holmes routine` | Prints the digest prompt to schedule. |
 | `holmes bookmarks COUNT [CURSOR]` | Prints one page of 1 to 100 bookmarks, as X sends it. Pass the `next_token` from one page as `CURSOR` to get the next. Needs Bookmarks set to API and a sign-in. Each run can cost credits. The Bookmarks page uses it. |
 
@@ -184,12 +185,32 @@ cd /workspace/holmes
 | Command | `/usr/bin/env` |
 | Arguments | `HOLMES_HOME=/home/YOU/.holmes /workspace/holmes/holmes feed` |
 
-To sign in to X, open the Bot's computer and take control. For the API, open the approval link in that computer's browser, because the callback goes to that computer. For **Browser**, sign in to X there and choose **Grok Bot** as the browser. Then ask the Bot to make a routine from `holmes routine`. Routines run while your own computer is off.
+To sign in to X, open the Bot's computer and take control. For the API, open the approval link in that computer's browser, because the callback goes to that computer. To use its browser instead, see below. Then ask the Bot to make a routine from `holmes routine`. Routines run while your own computer is off.
 
 - **Every Bot on your account shares that computer**, including its files, its browser and any command server you add. Separate Bots don't keep reading and posting apart. Sign in with `--read-only`, so X itself refuses posts made with that sign-in, and leave `post` and `dms` out. A browser signed in to X can still post.
 - **Bots have a command line**, so the sandbox warning under [Safety](#safety) applies. Your X sign-in is a file they can read.
 - **Updates remove installed packages.** Files in `/workspace` and the home folder stay. If Holmes stops starting, run the `apt-get` lines again.
 - If you [host Holmes yourself](#run-it-somewhere-else), choose **Remote HTTPS** instead. Enter its URL and an `Authorization` header with your key. Never put Holmes on a public address without a key.
+
+#### Read X through Grok Bot
+
+Choose **Grok Bot** for the feed and bookmarks, in the copy of Holmes on Grok Bot's computer:
+
+```sh
+/workspace/holmes/holmes set feed=grok-bot bookmarks=grok-bot
+```
+
+Then open that computer, take control and sign in to X yourself. Holmes gives the Bot instructions for each task:
+
+- **Mentions** come from Grok Bot's built-in X search. It sees public posts only and can miss some.
+- **Your timeline, bookmarks and the notifications tab** come from the X tab you signed in to. If it's signed out, the Bot is told to stop and say so.
+- **The X plugin and the X API** are off limits for these tasks, because both spend your X credits.
+
+It costs no X API credits. It uses your Grok plan. The suspension risk above still applies: X's guidelines list no exception for Grok Bot, and Grok Bot may decline to use X in its browser. Holmes can only instruct a Bot, not control it. We haven't tested this with a real Bot.
+
+Each copy of Holmes has its own settings. Choosing Grok Bot on your computer doesn't set it up there, and your other agents will skip those tasks. If you picked Grok Bot from the list of browsers in an earlier version, that still works, now with the same ban on the plugin and the API.
+
+To search those bookmarks on your own computer, choose Grok Bot for bookmarks there too and [bring them over in a file](#get-bookmarks-from-grok-bot).
 
 ### 4. Schedule the digest
 
@@ -231,9 +252,13 @@ Holmes keeps the text, author, dates, links, folders, and each picture's address
 
 Pictures aren't copied. The page loads them from `pbs.twimg.com`, so X can see your IP address when it does. Videos open on X.
 
+#### Get bookmarks from Grok Bot
+
+With Bookmarks set to Grok Bot, the page offers a request to copy in place of **Check X**. Paste it to a Bot, download the file it makes and choose **Import a file**. Holmes can't start the Bot or see its progress, and it can't tell whether the list is complete. It tells you if the file says it isn't. [The same risk and limits](#read-x-through-grok-bot) apply. We've tested importing a sample file, not a Bot making one.
+
 #### Import a file
 
-The file is JSON, under 100 MB: a list of bookmarks, or an object with a `bookmarks` list. Only the ID is required. Importing the same file twice adds nothing.
+The file is JSON, under 100 MB: a list of bookmarks, or an object with a `bookmarks` list. Only the ID is required. Importing the same file twice adds nothing. Imported posts never count as new for the bookmarks email, even if a check finds them later.
 
 ```json
 [
@@ -250,6 +275,8 @@ The file is JSON, under 100 MB: a list of bookmarks, or an object with a `bookma
 ```
 
 `tweetId` works in place of `id`. An ID that isn't a number also needs the post's `url`. You can add `authorAvatar`, `originalText` for a translated post, X's `entities.urls`, and up to 20 `images`, each with a `url`, `type`, `width`, `height` and `description`. Only pictures on `pbs.twimg.com` are kept.
+
+If no post has a saved date, list them newest first. Holmes keeps that order and leaves the dates out. New posts go right after the post before them in the file, or on top if none of those before them is here yet. Once X sends a post, X's order replaces the file's. A file with gaps doesn't hide anything from a later API check, which reads on until it reaches a post X has sent before.
 
 ## Safety
 
