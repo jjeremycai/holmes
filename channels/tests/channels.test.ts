@@ -5,9 +5,12 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { Webhook } from "standardwebhooks"
 import { signTwilioRequest } from "@chat-adapter/twilio/webhook"
-import { channels, route } from "../src/adapters.ts"
-import { latest, pages, Store, type Channel } from "../src/digests.ts"
+import emailWorker from "../../workers/email/src/index.ts"
+import { channels, parseEmailFrom, parseHttpsWorkerUrl, route } from "../src/adapters.ts"
+import { latest, pages, senderName, Store, type Channel } from "../src/digests.ts"
+import { digestEmail } from "../src/email.ts"
 import { deliveryEnv } from "../src/preferences.ts"
+import { probe } from "../src/probes.ts"
 import { Service } from "../src/service.ts"
 
 const config = {
@@ -310,7 +313,7 @@ test("email sends one digest as text and escaped HTML and never exposes a webhoo
   expect((await service.deliver(digest))[0]?.status).toBe("accepted")
   const { html, ...fields } = sent[0]!.fields
   expect(fields).toEqual({
-    from: "from@example.org", to: ["reader@example.org"], subject: "Holmes · 2026-12-31", text: digest.body,
+    from: "Billy <from@example.org>", to: ["reader@example.org"], subject: "Holmes · 2026-12-31", text: digest.body,
   })
   expect(html).toContain("&lt;b&gt;Hi&lt;/b&gt;")
   expect(html).not.toContain("<b>Hi")
@@ -425,4 +428,136 @@ test("mobile destinations come from settings and fail closed on invalid recipien
   expect(() => route("photon", { ...mobile, HOLMES_PHOTON_USER_ID: mobile.PHOTON_AGENT_USER_ID }, url)).toThrow()
   expect(() => route("photon", { ...mobile, PHOTON_WEBHOOK_SECRET: "" }, url)).toThrow()
   expect(() => route("linq", { ...mobile, LINQ_WEBHOOK_SECRET: "" }, url)).toThrow()
+})
+
+test("deliveries come from Billy by default and allow a sender name override", async () => {
+  expect(service.userName).toBe("Billy")
+  expect(senderName({})).toBe("Billy")
+  expect(pages(sample, "sms")[0]).toStartWith("Billy for Holmes · 2026-12-31 08:00\n\n")
+  expect(parseEmailFrom("from@example.org")).toEqual({
+    from: "Billy <from@example.org>",
+    address: "from@example.org",
+  })
+  expect(parseEmailFrom("Custom Sender <from@example.org>")).toEqual({
+    from: "Custom Sender <from@example.org>",
+    address: "from@example.org",
+  })
+  const namedProbe = await probe(
+    "email",
+    { HOLMES_EMAIL_FROM: "Custom Sender <from@example.org>", RESEND_API_KEY: "fixture" },
+    (async () => Response.json({ data: [{ name: "example.org", status: "verified" }] })) as unknown as typeof fetch,
+  )
+  expect(namedProbe).toContain("verified")
+
+  await service.start()
+  await inbound("telegram", "/help", ++n)
+  expect(sent[0]?.fields.text).toContain("Billy (for Holmes)")
+
+  await service.close()
+  sent = []
+  await writeFile(
+    join(home, "delivery.json"),
+    JSON.stringify({
+      email: true, address: "reader@example.org", slack: false, sms: false, telegram: false, sender: "Watson",
+    }),
+  )
+  const customEnv = await deliveryEnv(home, { RESEND_API_KEY: "fixture", HOLMES_EMAIL_FROM: "from@example.org" })
+  expect(customEnv.HOLMES_SENDER_NAME).toBe("Watson")
+  expect(pages(sample, "telegram", senderName(customEnv))[0]).toStartWith("Watson for Holmes · 2026-12-31 08:00\n\n")
+  service = new Service(home, [route("email", customEnv, url)], undefined, senderName(customEnv))
+  expect(service.userName).toBe("Watson")
+  expect((await service.deliver(sample))[0]?.status).toBe("accepted")
+  expect(sent[0]?.fields).toMatchObject({
+    from: "Watson <from@example.org>",
+    subject: "Holmes · 2026-12-31",
+  })
+  expect(() => senderName({ HOLMES_SENDER_NAME: "Bad <Name>" })).toThrow()
+})
+
+test("Cloudflare Email Worker adapter keeps Billy sender, subject, Reply-To and no-auto-resend rules", async () => {
+  const delivered: any[] = []
+  let shouldFail = false
+  const workerKey = "cf_secret_0123456789abcdef"
+  const cfServer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) =>
+      emailWorker.fetch(
+        req,
+        {
+          HOLMES_EMAIL_KEY: workerKey,
+          EMAIL: {
+            async send(msg: any) {
+              if (shouldFail) throw new Error("network glitch")
+              delivered.push(msg)
+              return { messageId: "cf-msg-" + delivered.length }
+            },
+          },
+        },
+        { waitUntil() {}, passThroughOnException() {} },
+      ),
+  })
+
+  try {
+    await service.close()
+    await writeFile(
+      join(home, "delivery.json"),
+      JSON.stringify({
+        email: true,
+        address: "holmes@example.org",
+        emailProvider: "cloudflare",
+        emailWorkerUrl: "https://holmes-email.example.workers.dev",
+        agent: true,
+        replyTo: "billy-inbox@example.org",
+        slack: false,
+        sms: false,
+        telegram: false,
+      }),
+    )
+    const env = await deliveryEnv(home, {
+      HOLMES_EMAIL_FROM: "digest@example.org",
+      HOLMES_EMAIL_WORKER_KEY: workerKey,
+    })
+    expect(env.HOLMES_EMAIL_PROVIDER).toBe("cloudflare")
+    expect(env.HOLMES_EMAIL_WORKER_URL).toBe("https://holmes-email.example.workers.dev")
+    expect(env.HOLMES_REPLY_TO).toBe("billy-inbox@example.org")
+    expect(() => parseHttpsWorkerUrl("http://holmes-email.example.workers.dev")).toThrow()
+    expect(() => parseHttpsWorkerUrl("https://127.0.0.1:8787")).toThrow()
+
+    // Probe calls GET /health with Bearer token and sends no email.
+    const probeMsg = await probe("email", env, ((input: RequestInfo | URL, init?: RequestInit) =>
+      fetch(String(input).replace("https://holmes-email.example.workers.dev", `http://127.0.0.1:${cfServer.port}`), init)
+    ) as unknown as typeof fetch)
+    expect(probeMsg).toBe("Cloudflare Email Worker connected.")
+    expect(delivered).toHaveLength(0)
+
+    const dest = route("email", env, `http://127.0.0.1:${cfServer.port}`)
+    service = new Service(home, [dest])
+    expect((await service.deliver(sample))[0]?.status).toBe("accepted")
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0]).toMatchObject({
+      from: { email: "digest@example.org", name: "Billy" },
+      to: "holmes@example.org",
+      replyTo: "billy-inbox@example.org",
+      subject: "Holmes · 2026-12-31",
+      text: sample.body,
+      html: digestEmail(sample).html,
+    })
+
+    // Second run skips already-attempted digest.
+    await service.close()
+    service = new Service(home, [dest])
+    expect((await service.deliver(sample))[0]?.status).toBe("already attempted")
+    expect(delivered).toHaveLength(1)
+
+    // Unconfirmed Worker failure marks uncertain and never retries automatically.
+    shouldFail = true
+    const secondDigest = { id: "2027-01-01-090000", body: "Morning update" }
+    expect((await service.deliver(secondDigest))[0]?.status).toBe("uncertain")
+    shouldFail = false
+    expect((await service.deliver(secondDigest))[0]?.status).toBe("already attempted")
+    expect(delivered).toHaveLength(1)
+  } finally {
+    await cfServer.stop(true)
+  }
 })

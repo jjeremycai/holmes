@@ -1,5 +1,6 @@
 import type { Channel } from "./digests.ts"
 import type { Env } from "./credentials.ts"
+import { emailProvider, parseEmailFrom, parseHttpsWorkerUrl } from "./adapters.ts"
 
 // Only fixed read-only provider endpoints. Never forward redirects, payloads,
 // credential-bearing URLs or exception messages to the browser.
@@ -19,7 +20,9 @@ export async function probe(channel: Channel, e: Env, request: typeof fetch = fe
   }
   switch (channel) {
     case "email": {
-      if (e.HOLMES_EMAIL_PROVIDER === "cloudflare") {
+      const sender = parseEmailFrom(e.HOLMES_EMAIL_FROM)
+      const provider = emailProvider(e)
+      if (provider === "cloudflare-api") {
         const { success, result } = await read("https://api.cloudflare.com/client/v4/accounts/" +
           e.HOLMES_CLOUDFLARE_ACCOUNT_ID + "/email/sending/limits", "Bearer " + e.HOLMES_CLOUDFLARE_API_TOKEN)
         if (success !== true || !result) throw Error()
@@ -28,10 +31,17 @@ export async function probe(channel: Channel, e: Env, request: typeof fetch = fe
         const full = result.usage?.over_quota === true ? " Today's sending limit is used up." : ""
         return "Cloudflare connected." + who + full + " The sender's domain and the token's permission to send are unverified."
       }
+      if (provider === "cloudflare") {
+        const workerUrl = parseHttpsWorkerUrl(e.HOLMES_EMAIL_WORKER_URL)
+        if (!e.HOLMES_EMAIL_WORKER_KEY || !/^\S{16,4096}$/.test(e.HOLMES_EMAIL_WORKER_KEY)) throw Error()
+        const health = await read(workerUrl + "/health", "Bearer " + e.HOLMES_EMAIL_WORKER_KEY)
+        if (health.ok !== true) throw Error()
+        return "Cloudflare Email Worker connected."
+      }
       const domains = await read("https://api.resend.com/domains", "Bearer " + e.RESEND_API_KEY)
       if (domains.restricted) return "Resend recognized a send-only key. Domain access is restricted."
       if (!Array.isArray(domains.data)) throw Error()
-      const domain = e.HOLMES_EMAIL_FROM!.split("@")[1]!.toLowerCase()
+      const domain = sender.address.split("@")[1]!.toLowerCase()
       return domains.data.some(d => d.name === domain && d.status === "verified")
         ? "Resend connected. Sending domain verified." : "Resend connected. Sending domain unverified."
     }

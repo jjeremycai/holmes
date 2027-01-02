@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import { channels, Refused, route } from "./adapters.ts"
 import { Archive, check, fromFile, nativePage, Notice, type ReadPage } from "./bookmarks.ts"
 import { keys, type Env, type Vault } from "./credentials.ts"
-import { AGENT, fingerprint, latest, Store, type Channel, type Digest } from "./digests.ts"
+import { AGENT, fingerprint, latest, senderName, Store, type Channel, type Digest } from "./digests.ts"
 import { bookmarksEmail, digestEmail } from "./email.ts"
 import { deliveryEnv, readSettings } from "./preferences.ts"
 import { probe } from "./probes.ts"
@@ -71,7 +71,10 @@ export class Control {
     if (!names.length) throw new Notice("Enable a chat service and save delivery first.")
     const routes = names.map(name => {
       try { return route(name, env) }
-      catch { throw new Notice("Check the saved recipient, credentials and webhook settings for " + name + ".") }
+      catch (error) {
+        if (error instanceof Notice) throw error
+        throw new Notice("Check the saved recipient, credentials and webhook settings for " + name + ".")
+      }
     })
     return { env, routes }
   }
@@ -89,8 +92,8 @@ export class Control {
 
   private async start(port: number, settings: string) {
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Notice("Check the listener port.")
-    const { routes } = await this.routes(undefined, true)
-    const service = new Service(this.home, routes, this.env.HOLMES_DIGEST_DIR)
+    const { env, routes } = await this.routes(undefined, true)
+    const service = new Service(this.home, routes, this.env.HOLMES_DIGEST_DIR, senderName(env))
     try {
       await service.start()
       this.server = Bun.serve({
@@ -111,8 +114,8 @@ export class Control {
   }
 
   private async send(digest: Digest) {
-    const { routes } = await this.routes()
-    const service = new Service(this.home, routes, this.env.HOLMES_DIGEST_DIR)
+    const { env, routes } = await this.routes()
+    const service = new Service(this.home, routes, this.env.HOLMES_DIGEST_DIR, senderName(env))
     try {
       const results = await service.deliver(digest)
       this.report = digest.id + " · " + results.map(r => r.channel + " " + r.status + (r.reason ? ". " + r.reason : "")).join(", ")
@@ -176,6 +179,9 @@ export class Control {
           return { total, status: "accepted" }
         } finally { store.close() }
       }
+      // What agents, sync and import recorded goes in first, so a check or a file adds to it.
+      const problem = archive.absorb(this.home)
+      if (action === "bookmarkKeep") return { problem }
       let added = 0
       if (action === "bookmarkCheck") added = await check(archive, this.readPage, input.older === true)
       else if (action === "bookmarkImport") {
@@ -189,7 +195,7 @@ export class Control {
       else if (action === "bookmarkFolderDelete") archive.deleteFolder(input.name)
       else if (action === "bookmarkFile") archive.file(String(input.id), input.folder, input.on === true)
       else if (action !== "bookmarks") throw new Notice("Unknown action.")
-      return { ...archive.list(input.filter ?? {}), added }
+      return { ...archive.list(input.filter ?? {}), added, problem }
     } finally { archive.close() }
   }
 

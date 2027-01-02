@@ -1,0 +1,289 @@
+namespace holmes
+
+@derive(std.Json)
+priv struct DigestEntry { id: str, text: str }
+
+@derive(std.Json)
+priv struct Limits {
+    timelineDefault: u64 = 10
+    timelineMax: u64 = 100
+    bookmarksDefault: u64 = 20
+    bookmarksMax: u64 = 100
+    messagesDefault: u64 = 20
+    messagesMax: u64 = 100
+    digestPostsMax: u64 = 10
+    bookmarkMatchesMax: u64 = 3
+    bookmarkMatchesRemaining: u64 = 0
+    bookmarkMatchesWindowHours: u64 = 6
+}
+
+@derive(std.Json)
+priv struct DeliverySummary {
+    sender: str
+    channels: Vec<str>
+    agentReplies: bool
+}
+
+@derive(std.Json)
+priv struct AgentSettings {
+    configured: bool
+    routes: Routes
+    interests: str
+    limits: Limits
+    delivery: DeliverySummary
+}
+
+@derive(std.Json)
+priv struct Activity {
+    digests: Vec<DigestEntry>
+    bookmarks: Vec<BookmarkEntry>
+    matchesUsed: u64
+    matchesLimit: u64
+}
+
+@derive(std.Json)
+priv struct SyncBundle {
+    version: u64 = 1
+    configured: bool = false
+    routes: Option<Routes> = .None
+    interests: str = ""
+    bookmarks: Vec<BookmarkEntry> = []
+    interestBookmarks: Vec<Saved> = []
+    digests: Vec<DigestEntry> = []
+}
+
+@derive(std.Json)
+priv struct ImportRequest {
+    bundle: SyncBundle
+    activityOnly: bool = true
+}
+
+priv fn valid_digest_id(id: str) -> bool {
+    if id.len() != 17 { return false }
+    for i in 0..17 {
+        let b = id.byte(i)
+        if i == 4 || i == 7 || i == 10 {
+            if b != '-' { return false }
+        } else if b < '0' || b > '9' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn list_digests(home: str, count: u64) -> Vec<DigestEntry> needs { std.sys.Fs } fails { Problem } {
+    let folder = std.path.join(home, "digests")
+    if !(std.sys.Fs.exists(folder) ?? fail problem("Cannot read Holmes storage.")) {
+        return []
+    }
+    let entries = std.sys.Fs.list(folder) ?? fail problem("Cannot list digests.")
+    let names: Vec<str> = []
+    for entry in entries {
+        if entry.kind is .File && entry.name.ends_with(".md") && entry.name.len() == 20 {
+            let id = entry.name[..17].clone()
+            if valid_digest_id(id) { names.push(entry.name.clone()) }
+        }
+    }
+    names.sort()
+    let out: Vec<DigestEntry> = []
+    for i in 0..std.num.min(names.len(), count) {
+        let name = names[names.len() - 1 - i]
+        let id = name[..17].clone()
+        let body = std.sys.Fs.read_text(std.path.join(folder, name)) ?? fail problem("Cannot read a digest.")
+        out.push(DigestEntry { id: move id, text: clean(body) })
+    }
+    out
+}
+
+priv fn active_match_count(home: str, now: i64) -> u64 needs { std.sys.Fs } fails { Problem } {
+    let file = std.path.join(home, "interest-bookmarks.json")
+    let past = std.json.decode<Vec<Saved>>(optional_file(file, "[]")?) ??
+        fail problem("Invalid interest-bookmarks.json.")
+    let used: u64 = 0
+    for item in past {
+        if item.at > now - SAVE_WINDOW { used += 1 }
+    }
+    used
+}
+
+priv fn delivery_summary(home: str) -> DeliverySummary needs { std.sys.Fs } fails { Problem } {
+    let empty = Delivery { email: false, address: "", telegram: false, chat: "", slack: false, room: "", user: "", sms: false, phone: "" }
+    let raw = optional_file(std.path.join(home, "delivery.json"), std.json.encode(empty))?
+    let d = std.json.decode<Delivery>(raw) ?? empty
+    let channels: Vec<str> = []
+    if d.email { channels.push("email") }
+    if d.telegram { channels.push("telegram") }
+    if d.slack { channels.push("slack") }
+    if d.sms { channels.push("sms") }
+    if d.photon { channels.push("photon") }
+    if d.linq { channels.push("linq") }
+    let trimmed = clean(d.sender)
+    let sender = if trimmed.is_empty() { "Billy" } else { trimmed }
+    DeliverySummary { sender: move sender, channels: move channels, agentReplies: d.agent }
+}
+
+priv fn settings_json(home: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem } {
+    let is_configured = configured(home)?
+    let r = routes(home, .Read)?
+    let interests = optional_file(std.path.join(home, "interests.md"), "")?
+    let used = active_match_count(home, now_ms())?
+    let remaining: u64 = if !is_configured || r.saves != "on" || used >= SAVE_LIMIT { 0 } else { SAVE_LIMIT - used }
+    let data = AgentSettings {
+        configured: is_configured,
+        routes: move r,
+        interests: move interests,
+        limits: Limits { bookmarkMatchesRemaining: remaining },
+        delivery: delivery_summary(home)?
+    }
+    std.json.format_pretty(std.json.encode(data)) ?? fail problem("Cannot format settings.")
+}
+
+priv fn activity_json(home: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem } {
+    let bookmarks = all_bookmarks(home)?
+    let capped: Vec<BookmarkEntry> = []
+    for i in 0..std.num.min(bookmarks.len(), 50) {
+        let item = bookmarks[i]
+        capped.push(BookmarkEntry {
+            id: item.id.clone(), url: item.url.clone(), author: item.author.clone(),
+            text: item.text.clone(), interest: item.interest.clone(), kind: item.kind.clone(),
+            route: item.route.clone(), confirmed: item.confirmed, at: item.at
+        })
+    }
+    let data = Activity {
+        digests: list_digests(home, 10)?,
+        bookmarks: move capped,
+        matchesUsed: active_match_count(home, now_ms())?,
+        matchesLimit: SAVE_LIMIT
+    }
+    std.json.encode(data)
+}
+
+priv fn export_bundle(home: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let is_configured = configured(home)?
+    let active_routes: Option<Routes> = if is_configured { .Some(routes(home, .Read)?) } else { .None }
+    let ledger = std.json.decode<Vec<Saved>>(optional_file(std.path.join(home, "interest-bookmarks.json"), "[]")?) ??
+        fail problem("Invalid interest-bookmarks.json.")
+    let bundle = SyncBundle {
+        version: 1,
+        configured: is_configured,
+        routes: move active_routes,
+        interests: optional_file(std.path.join(home, "interests.md"), "")?,
+        bookmarks: all_bookmarks(home)?,
+        interestBookmarks: move ledger,
+        digests: list_digests(home, 20)?
+    }
+    let formatted = std.json.format_pretty(std.json.encode(bundle)) ?? fail problem("Cannot format export.")
+    "$formatted\n"
+}
+
+priv fn apply_bundle(home: str, bundle: SyncBundle, activity_only: bool) -> str
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    if bundle.version != 1 { fail problem("Unsupported sync bundle version.") }
+    let chosen: Option<Routes> = .None
+    if !activity_only {
+        if bundle.routes is .Some(r) {
+            let next = Routes {
+                feed: current_reader(r.feed), bookmarks: current_reader(r.bookmarks), posting: r.posting.clone(),
+                messages: r.messages.clone(), saves: r.saves.clone(), browser: r.browser.clone()
+            }
+            if !valid_routes(next) { fail problem("Invalid routes in sync bundle.") }
+            chosen = .Some(next)
+        }
+        if bundle.interests.len() > 32768 { fail problem("Keep instructions under 32 KB.") }
+    }
+    let clean_bookmarks: Vec<BookmarkEntry> = []
+    for item in bundle.bookmarks {
+        if !numeric(item.id) { fail problem("Invalid bookmark ID in sync bundle.") }
+        if item.kind != "user" && item.kind != "match" { fail problem("Invalid bookmark kind in sync bundle.") }
+        if !valid_route(item.route) { fail problem("Invalid bookmark route in sync bundle.") }
+        if item.interest.len() > 1024 || item.at < 0 { fail problem("Invalid bookmark metadata in sync bundle.") }
+        let author = clean_author(item.author)?
+        let text = clean_excerpt(item.text)?
+        clean_bookmarks.push(BookmarkEntry {
+            id: item.id.clone(), url: "https://x.com/i/web/status/${item.id}",
+            author: move author, text: move text, interest: clean(item.interest),
+            kind: item.kind.clone(), route: item.route.clone(), confirmed: item.confirmed, at: item.at
+        })
+    }
+    for saved in bundle.interestBookmarks {
+        if !numeric(saved.id) || saved.at < 0 { fail problem("Invalid interest-bookmark entry in sync bundle.") }
+    }
+    for digest in bundle.digests {
+        if !valid_digest_id(digest.id) { fail problem("Invalid digest ID in sync bundle.") }
+        let _ = words(digest.text, 100000)?
+    }
+
+    ensure_home(home)?
+    let dir = std.sys.Fs.open(std.path.join(home, "digests"), .ReadNonBlockNoFollow) ??
+        fail problem("Cannot open Holmes storage.")
+    defer { std.sys.Fs.close(move dir) ?? () }
+    lock_bookmarks(dir)?
+
+    let settings_updated = false
+    if !activity_only {
+        if chosen is .Some(r) {
+            write_private(std.path.join(home, "routes.json"), std.json.encode(r))?
+            settings_updated = true
+        }
+        if bundle.configured || !bundle.interests.is_empty() {
+            write_private(std.path.join(home, "interests.md"), bundle.interests)?
+            settings_updated = true
+        }
+    }
+
+    let ledger_file = std.path.join(home, "interest-bookmarks.json")
+    let ledger = std.json.decode<Vec<Saved>>(optional_file(ledger_file, "[]")?) ??
+        fail problem("Invalid interest-bookmarks.json.")
+    for saved in bundle.interestBookmarks {
+        let seen = false
+        for existing in ledger {
+            if existing.id == saved.id { seen = true }
+        }
+        if !seen { ledger.push(Saved { id: saved.id.clone(), at: saved.at }) }
+    }
+    if !ledger.is_empty() {
+        write_private(ledger_file, std.json.encode(ledger))?
+    }
+
+    let bookmarks = read_bookmarks_unlocked(home)?
+    let added_bookmarks: u64 = 0
+    // Apply oldest-to-newest from bundle so the newest stays at the front.
+    for i in 0..clean_bookmarks.len() {
+        let entry = clean_bookmarks[clean_bookmarks.len() - 1 - i]
+        if !has_bookmark(bookmarks, entry.id) { added_bookmarks += 1 }
+        bookmarks = upsert_bookmark(bookmarks, BookmarkEntry {
+            id: entry.id.clone(), url: entry.url.clone(), author: entry.author.clone(),
+            text: entry.text.clone(), interest: entry.interest.clone(), kind: entry.kind.clone(),
+            route: entry.route.clone(), confirmed: entry.confirmed, at: entry.at
+        })
+    }
+    if !bookmarks.is_empty() {
+        write_private(std.path.join(home, "bookmarks.json"), std.json.encode(bookmarks))?
+    }
+
+    let added_digests: u64 = 0
+    for digest in bundle.digests {
+        let path = std.path.join(home, "digests/${digest.id}.md")
+        if std.sys.Fs.exists(path) ?? false { continue }
+        let body = clean(digest.text)
+        write_private(path, "$body\n")?
+        added_digests += 1
+    }
+
+    let prefix = if settings_updated { "Imported settings, " } else { "Imported " }
+    "${prefix}$added_digests digests and $added_bookmarks new bookmarks."
+}
+
+priv fn import_bundle(home: str, raw: str, activity_only: bool) -> str
+    needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
+    let bundle = std.json.decode<SyncBundle>(raw) ?? fail problem("Invalid sync bundle JSON.")
+    apply_bundle(home, bundle, activity_only)?
+}
+
+test "digest timestamps reject traversal and malformed names" {
+    assert valid_digest_id("2027-01-01-170000")
+    assert !valid_digest_id("../2027-01-01-170")
+    assert !valid_digest_id("2027_01_01_170000")
+    assert !valid_digest_id("2027-01-01-17000")
+    assert !valid_digest_id("2027-01-01-17000a")
+}

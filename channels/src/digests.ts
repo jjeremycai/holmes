@@ -7,6 +7,14 @@ import { digestEmail } from "./email.ts"
 
 export type Channel = "telegram" | "slack" | "sms" | "photon" | "linq" | "email"
 export type Digest = { id: string; body: string }
+export const DEFAULT_SENDER = "Billy"
+
+export function senderName(env: Record<string, string | undefined>) {
+  const raw = env.HOLMES_SENDER_NAME?.trim()
+  if (!raw) return DEFAULT_SENDER
+  if (!/^[^\r\n<>",;\\]{1,64}$/.test(raw)) throw new Error("Missing or invalid HOLMES_SENDER_NAME")
+  return raw
+}
 
 export function fingerprint(...parts: string[]) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex")
@@ -63,7 +71,7 @@ export function isPhone(channel: Channel) {
 
 // Keep the original Markdown links readable in plain-text clients. Prevent
 // untrusted quoted posts from turning into Slack user or broadcast mentions.
-export function pages(digest: Digest, channel: Channel) {
+export function pages(digest: Digest, channel: Channel, sender = DEFAULT_SENDER) {
   let text = digest.body.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)")
   if (channel === "email") return [digestEmail(digest).text]
   if (channel === "slack") {
@@ -87,7 +95,7 @@ export function pages(digest: Digest, channel: Channel) {
   return pieces.map((body, i) => {
     const number = pieces.length > 1 ? ` (${i + 1}/${pieces.length})` : ""
     const hint = isPhone(channel) && i < pieces.length - 1 ? "\nReply MORE for the next part." : ""
-    return `Holmes · ${digest.id.slice(0, 10)} ${digest.id.slice(11, 13)}:${digest.id.slice(13, 15)}${number}\n\n${body}${hint}`
+    return `${sender} for Holmes · ${digest.id.slice(0, 10)} ${digest.id.slice(11, 13)}:${digest.id.slice(13, 15)}${number}\n\n${body}${hint}`
   })
 }
 

@@ -1,6 +1,20 @@
 namespace holmes
 
-priv const USAGE: str = "Usage:\n  holmes setup             Print setup steps for your local agent\n  holmes mcp [MODE]        Print the MCP configuration for this install\n  holmes set NAME=VALUE... Choose Grok Bot, browser or API\n  holmes routine           Print the digest prompt to schedule\n  holmes settings [PORT]   Choose how Holmes uses X on this device\n  holmes login CLIENT_ID [--read-only] [--dms]   Connect your X account through your own X app\n  holmes bookmarks COUNT [CURSOR]   Print one page of your bookmarks from the X API\n  holmes read              MCP server: digests and bookmarks, no posting\n  holmes feed              MCP server: X timeline and mentions, no X writes\n  holmes dms               MCP server: reads direct messages only\n  holmes post              MCP server: posting and sending messages only"
+priv const USAGE: str = "Usage:\n  holmes setup             Print setup steps for your local agent\n  holmes mcp [MODE]        Print the MCP configuration for this install\n  holmes set NAME=VALUE... Choose browser, API or agent, and which browser\n  holmes routine           Print the digest prompt to schedule\n  holmes settings [PORT]   Choose browser, API or agent on this device\n  holmes export [FILE]     Export portable settings, digests and bookmarks as JSON\n  holmes import [FILE] [--activity-only]   Import a JSON sync bundle\n  holmes login CLIENT_ID [--read-only] [--dms]   Connect your X account through your own X app\n  holmes bookmarks COUNT [CURSOR]   Print one page of your bookmarks from the X API\n  holmes read              MCP server: digests and bookmarks, no posting\n  holmes feed              MCP server: X timeline and mentions, no X writes\n  holmes dms               MCP server: reads direct messages only\n  holmes post              MCP server: posting and sending messages only"
+
+priv fn read_stdin_text() -> str needs { std.sys.Stdio } fails { Problem } {
+    let reader = std.io.StdinLineReader.new(.{ max_line_bytes: 2097152 })
+    let out = ""
+    loop {
+        let maybe_line = reader.next_line_bytes() ?? fail problem("Cannot read standard input.")
+        let .Some(line) = maybe_line else { break }
+        if out.len() + line.len() > 2097152 { fail problem("Sync bundle is too large.") }
+        let part = line.to_str() ?? fail problem("Sync bundle is not valid UTF-8.")
+        out.push(part)
+        out.push("\n")
+    }
+    out
+}
 
 priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Random, System }
     fails { mcp.Error, std.sys.IoError, std.io.TooLong } {
@@ -44,6 +58,53 @@ priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
         }
         match try choose(home, changes) {
             .Ok(saved) => std.sys.Stdio.write_out("Saved. $saved\n")?
+            .Err(err) => {
+                std.sys.Stdio.eprintln(err.message)
+                return 1
+            }
+        }
+    } else if command == "export" && std.sys.Env.arg(2).is_none() {
+        match try export_bundle(home) {
+            .Ok(bundle) => {
+                if client.is_empty() {
+                    std.sys.Stdio.write_out(bundle)?
+                } else {
+                    if (try write_private(client, bundle)) is .Err(err) {
+                        std.sys.Stdio.eprintln(err.message)
+                        return 1
+                    }
+                    std.sys.Stdio.write_out("Exported to $client\n")?
+                }
+            }
+            .Err(err) => {
+                std.sys.Stdio.eprintln(err.message)
+                return 1
+            }
+        }
+    } else if command == "import" && std.sys.Env.arg(3).is_none() {
+        let second = std.sys.Env.arg(2) ?? ""
+        let activity_only = client == "--activity-only" || second == "--activity-only"
+        let file = if client == "--activity-only" { second.clone() } else { client.clone() }
+        if !second.is_empty() && client != "--activity-only" && second != "--activity-only" {
+            std.sys.Stdio.eprintln(USAGE)
+            return 1
+        }
+        let raw_result = if file.is_empty() {
+            try read_stdin_text()
+        } else {
+            try {
+                let text = std.sys.Fs.read_text(file) ?? fail problem("Cannot read $file.")
+                text
+            }
+        }
+        match raw_result {
+            .Ok(raw) => match try import_bundle(home, raw, activity_only) {
+                .Ok(summary) => std.sys.Stdio.write_out("$summary\n")?
+                .Err(err) => {
+                    std.sys.Stdio.eprintln(err.message)
+                    return 1
+                }
+            }
             .Err(err) => {
                 std.sys.Stdio.eprintln(err.message)
                 return 1

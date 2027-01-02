@@ -16,7 +16,7 @@ import { Service } from "../src/service.ts"
 
 const to = "reader@example.org"
 const base = { HOLMES_EMAIL_FROM: "digest@example.org", HOLMES_EMAIL_TO: to }
-const cloudflare = { ...base, HOLMES_EMAIL_PROVIDER: "cloudflare", HOLMES_CLOUDFLARE_ACCOUNT_ID: "a".repeat(32), HOLMES_CLOUDFLARE_API_TOKEN: "synthetic" }
+const cloudflare = { ...base, HOLMES_EMAIL_PROVIDER: "cloudflare-api", HOLMES_CLOUDFLARE_ACCOUNT_ID: "a".repeat(32), HOLMES_CLOUDFLARE_API_TOKEN: "synthetic" }
 const mail = { subject: "Subject", text: "Text", html: "<p>HTML</p>" }
 const digest = { id: "2027-01-01-080000", body: "Kilns" }
 const realFetch = globalThis.fetch, realTimeout = AbortSignal.timeout
@@ -41,6 +41,7 @@ afterEach(async () => {
 const accepted = (result = {}) => Response.json({ success: true, errors: [], result: {
   message_id: "<1@example.org>", delivered: [], queued: [to], permanent_bounces: [], suppressed_recipients: [], ...result } })
 const refused = (code: number, status = 403) => Response.json({ success: false, errors: [{ code, message: "SECRET detail" }] }, { status })
+const worker = { ...base, HOLMES_EMAIL_PROVIDER: "cloudflare", HOLMES_EMAIL_WORKER_URL: "https://mail.example.workers.dev", HOLMES_EMAIL_WORKER_KEY: "0123456789abcdef" }
 const email = (env: Env) => route("email", env) as EmailRoute
 const settings = (more = {}) => writeFile(join(home, "delivery.json"), JSON.stringify({
   email: true, address: to, telegram: false, slack: false, sms: false, agent: false, ...more }))
@@ -64,7 +65,7 @@ test("hostile posts can't add markup, pictures or unsafe links to either email",
   const one = digestEmail({ id: digest.id, body })
   const item = fromFile({ id: "1", url: "https://x.com/a/status/1", text: '</div><script>alert(1)</script>"', authorHandle: "<b>a", authorName: '"><img src=x>',
     folders: ["<i>Kilns</i>"], images: [{ url: "https://pbs.twimg.com/a.jpg", description: '" onload="alert(1)' }] })!
-  const two = bookmarksEmail([{ ...item, saved: null }], 1)
+  const two = bookmarksEmail([{ ...item, saved: null, interest: "" }], 1)
   for (const { html } of [one, two]) {
     // Reading it the way a browser would is the real check.
     const tags: string[] = [], links: string[] = [], events: string[] = []
@@ -90,7 +91,7 @@ test("hostile posts can't add markup, pictures or unsafe links to either email",
 test("the saved choice picks the provider, and older settings still mean Resend", async () => {
   const values = { ...cloudflare, HOLMES_EMAIL_PROVIDER: undefined, RESEND_API_KEY: "synthetic" }
   answer = () => calls.at(-1)!.url.includes("resend") ? Response.json({ id: "1" }) : accepted()
-  for (const [saved, host] of [[{}, "api.resend.com"], [{ emailProvider: "" }, "api.resend.com"], [{ emailProvider: "cloudflare" }, "api.cloudflare.com"]] as const) {
+  for (const [saved, host] of [[{}, "api.resend.com"], [{ emailProvider: "" }, "api.resend.com"], [{ emailProvider: "cloudflare-api" }, "api.cloudflare.com"]] as const) {
     await settings(saved)
     await email(await deliveryEnv(home, values)).send(mail, "key")
     expect(new URL(calls.at(-1)!.url).host).toBe(host)
@@ -112,7 +113,7 @@ test("Cloudflare gets one request, and only a clear yes counts as accepted", asy
   await email({ ...cloudflare, HOLMES_REPLY_TO: "agent@example.org" }).send(mail, "key")
   expect(calls[0]!.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/email/sending/send`)
   expect(calls[0]!.headers.get("authorization")).toBe("Bearer synthetic")
-  expect(calls[0]!.body).toEqual({ from: base.HOLMES_EMAIL_FROM, to, reply_to: "agent@example.org", ...mail })
+  expect(calls[0]!.body).toEqual({ from: { address: base.HOLMES_EMAIL_FROM, name: "Billy" }, to, reply_to: "agent@example.org", ...mail })
   const outcome = async (reply: () => Response) => {
     answer = reply
     return email(cloudflare).send(mail, "key").then(() => "accepted", (e) => e instanceof Refused ? e.message : "unclear")
@@ -129,8 +130,53 @@ test("Cloudflare gets one request, and only a clear yes counts as accepted", asy
   expect(calls).toHaveLength(13)
 })
 
-test("an unclear send is never repeated, while a refused one can be tried again", async () => {
+test("the Email Worker gets the designed email, and only its own early answers count as refused", async () => {
+  answer = () => Response.json({ id: "1" })
+  await email({ ...worker, HOLMES_SENDER_NAME: "Watson", HOLMES_REPLY_TO: "agent@example.org" }).send(mail, "key")
+  expect(calls[0]!.url).toBe("https://mail.example.workers.dev/emails")
+  expect(calls[0]!.headers.get("authorization")).toBe("Bearer 0123456789abcdef")
+  expect(calls[0]!.body).toEqual({ from: "Watson <digest@example.org>", to: [to], reply_to: "agent@example.org", ...mail })
+  // The Worker takes 512 KiB, so a huge email goes as text, which the Worker turns into HTML.
+  await email(worker).send({ ...mail, html: "x".repeat(600_000) }, "key")
+  expect(calls[1]!.body).toEqual({ from: "Billy <digest@example.org>", to: [to], subject: mail.subject, text: mail.text })
+  const outcome = (reply: () => Response) => {
+    answer = reply
+    return email(worker).send(mail, "key").then(() => "accepted", (e) => e instanceof Refused ? "refused" : "unclear")
+  }
+  for (const status of [400, 401, 403, 413, 503]) {
+    expect(await outcome(() => Response.json({ error: "SECRET detail" }, { status }))).toBe("refused")
+    expect(await outcome(() => new Response("<html>", { status }))).toBe("unclear")
+  }
+  expect(await outcome(() => Response.json({ error: "Email delivery failed." }, { status: 502 }))).toBe("unclear")
+  expect(await outcome(() => Response.json({}))).toBe("unclear")
+})
+
+test("neither Cloudflare choice ever stands in for the other", async () => {
+  const both = { ...cloudflare, HOLMES_EMAIL_PROVIDER: undefined, RESEND_API_KEY: "synthetic", HOLMES_EMAIL_WORKER_KEY: worker.HOLMES_EMAIL_WORKER_KEY }
+  // A test version saved "cloudflare" for the direct API.
   await settings({ emailProvider: "cloudflare" })
+  expect(() => email({ ...cloudflare, HOLMES_EMAIL_PROVIDER: "cloudflare" })).toThrow("choose Cloudflare API")
+  await saveDigest()
+  const p = panel(both), { token } = await p.handle({ action: "preview" })
+  expect((await p.handle({ action: "send", confirm: token })).error).toContain("choose Cloudflare API in Settings")
+  expect(calls).toHaveLength(0)
+  // A Worker URL left in the settings doesn't change any other choice.
+  const host = async (emailProvider: string) => {
+    await settings({ emailProvider, emailWorkerUrl: worker.HOLMES_EMAIL_WORKER_URL })
+    answer = () => emailProvider === "cloudflare-api" ? accepted() : Response.json({ id: "1" })
+    await email(await deliveryEnv(home, both)).send(mail, "key")
+    return new URL(calls.at(-1)!.url).host
+  }
+  expect(await host("")).toBe("api.resend.com")
+  expect(await host("resend")).toBe("api.resend.com")
+  expect(await host("cloudflare-api")).toBe("api.cloudflare.com")
+  expect(await host("cloudflare")).toBe("mail.example.workers.dev")
+  // Main's environment-only setup still infers the Worker from its URL.
+  expect(() => email({ ...worker, HOLMES_EMAIL_PROVIDER: undefined })).not.toThrow()
+})
+
+test("an unclear send is never repeated, while a refused one can be tried again", async () => {
+  await settings({ emailProvider: "cloudflare-api" })
   const service = new Service(home, [email(cloudflare)])
   try {
     AbortSignal.timeout = () => realTimeout.call(AbortSignal, 20)
@@ -158,7 +204,7 @@ test("testing Cloudflare only reads the sending limits", async () => {
   expect(message).toContain("used up")
   expect(message).toContain("unverified")
   expect(calls.map((c) => [c.url.split("/accounts/")[1], c.body])).toEqual([["a".repeat(32) + "/email/sending/limits", undefined]])
-  await settings({ emailProvider: "cloudflare" })
+  await settings({ emailProvider: "cloudflare-api" })
   answer = () => refused(10101)
   const failed = JSON.stringify(await panel().handle({ action: "test", channel: "email" }))
   expect(failed).toContain("Connection failed")
@@ -172,7 +218,7 @@ test("the bookmarks email needs a matching preview and goes out once", async () 
   arrive(["101", "102"], 1000)
   const p = panel()
   expect((await p.handle({ action: "bookmarkPreview" })).error).toContain("Turn on email")
-  await settings({ emailProvider: "cloudflare" })
+  await settings({ emailProvider: "cloudflare-api" })
   const preview = await p.handle({ action: "bookmarkPreview" })
   expect(preview).toMatchObject({ to, subject: "Holmes · 2 new bookmarks" })
   expect(preview.html).toContain("Post 101")

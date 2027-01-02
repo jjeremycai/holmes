@@ -4,14 +4,13 @@ namespace holmes
 // see and which tool the browser instructions name.
 priv const BROWSER_WARNING: str = "X’s developer guidelines say non-API automation, including browser automation, results in permanent suspension. The API is the route X permits. A browser signed in to X can also post and send messages, even when your agent only has the Holmes read server."
 priv const X_GUIDELINES: str = "https://github.com/xdevplatform/docs/blob/main/developer-guidelines.mdx"
-priv const BROWSER_NAMES: str = "aside, playwright, chrome-devtools, agent-browser, blood-browser or other"
+priv const BROWSER_NAMES: str = "aside, playwright, chrome-devtools, agent-browser, blood-browser, grok-bot or other"
 
 @derive(std.Json)
 priv struct Step { text: str, code: str = "" }
 @derive(std.Json)
 priv struct Browser { id: str, name: str, guide: str, steps: Vec<Step> }
 
-// Settings saved before Grok Bot had its own button name it here, so it stays valid.
 priv fn valid_browser(id: str) -> bool {
     id == "aside" || id == "playwright" || id == "chrome-devtools" || id == "agent-browser" || id == "blood-browser" || id == "grok-bot" || id == "other"
 }
@@ -62,7 +61,7 @@ priv fn browser_setup(id: str, home: str) -> Browser fails { Problem } {
         return Browser { id: id.clone(), name: "Blood Browser", guide: "https://github.com/context-dot-dev/blood-browser#readme", steps: move steps }
     }
     if id == "grok-bot" {
-        steps.push(step("You chose Grok Bot here in an earlier version, and it still works. For the feed and bookmarks, you can now choose Grok Bot above instead. Its browser runs on its own cloud computer, so Holmes has to be installed there too."))
+        steps.push(step("Choose this only if Grok Bot is the agent using Holmes. Its browser runs on its own cloud computer, so Holmes has to be installed there too."))
         steps.push(step("In Grok Bot, open the computer, take control and sign in to X yourself. Every Bot on your account shares that sign-in."))
         steps.push(step("When a Bot has a post or message ready, take control again, check it and press Post or Send yourself."))
         return Browser { id: id.clone(), name: "Grok Bot", guide: "https://docs.grok.com/grok-bot/computer-and-apps", steps: move steps }

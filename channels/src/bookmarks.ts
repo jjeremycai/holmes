@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite"
-import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync } from "node:fs"
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 /** An error whose words are safe to show in the panel. */
@@ -23,10 +23,12 @@ export type Bookmark = {
   pictures: Picture[]
   links: Link[]
   folders: string[]
+  /** The words from the user's interests an agent matched it to. */
+  interest: string
 }
 export type Listed = Bookmark & { cut: boolean; more: number }
 type Row = Omit<Bookmark, "pictures" | "links" | "folders"> & { pictures: string; links: string; folders: string | null }
-type Incoming = Omit<Bookmark, "saved"> & { saved?: number | null }
+type Incoming = Omit<Bookmark, "saved" | "interest"> & { saved?: number | null }
 
 export const PAGE = 48
 const CARD_TEXT = 700
@@ -55,7 +57,7 @@ const folderKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " 
 const SPLIT = "\u001f"
 const FOLDERS = `(SELECT group_concat(name, char(31)) FROM (SELECT f.name FROM filed JOIN folders f ON f.key = filed.folder
   WHERE filed.post = p.id ORDER BY f.name COLLATE NOCASE))`
-const COLUMNS = `p.id,p.url,p.text,p.handle,p.name,p.avatar,p.posted,p.saved,p.pictures,p.original,p.links,${FOLDERS} AS folders`
+const COLUMNS = `p.id,p.url,p.text,p.handle,p.name,p.avatar,p.posted,p.saved,p.pictures,p.original,p.links,p.interest,${FOLDERS} AS folders`
 
 const text = (value: unknown, limit: number) =>
   typeof value === "string" ? value.replace(/[\u0000-\u0008\u000b-\u001f]/g, " ").trim().slice(0, limit) : ""
@@ -152,6 +154,42 @@ export function fromFile(value: any): Incoming | undefined {
   }
 }
 
+const missing = (error: unknown) => (error as { code?: string }).code === "ENOENT"
+function stampOf(path: string) {
+  try {
+    const { ino, size, mtimeMs } = lstatSync(path)
+    return `${ino}:${size}:${mtimeMs}`
+  } catch (error) {
+    if (missing(error)) return "none"
+    throw error
+  }
+}
+function readLedger(path: string): any[] {
+  let file: number
+  try { file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) }
+  catch (error) {
+    if (missing(error)) return []
+    throw error
+  }
+  try {
+    const info = fstatSync(file)
+    if (!info.isFile() || info.size > 128 * 1024 * 1024) throw new Error("Invalid bookmarks file")
+    const entries: unknown = JSON.parse(readFileSync(file, "utf8"))
+    if (!Array.isArray(entries)) throw new Error("Invalid bookmarks file")
+    return entries
+  } finally { closeSync(file) }
+}
+/** An agent's record of a bookmark. Its time is when it was recorded, and 0 means unknown. */
+function fromLedger(entry: any, now: number): Incoming {
+  const author = text(entry.author, 80).replace(/^@/, ""), at = time(entry.at)
+  const handle = /^\w{1,15}$/.test(author) ? author : ""
+  return {
+    id: entry.id, url: `https://x.com/i/web/status/${entry.id}`, text: text(entry.text, 30000), original: "",
+    handle, name: handle ? "" : author, avatar: "", posted: null,
+    saved: at && at < now + 86400000 ? at : null, pictures: [], links: [], folders: [],
+  }
+}
+
 // Letters the index keeps apart from the plain ones people type.
 const PLAIN: Record<string, string> = { ł: "l", ø: "o", đ: "d", ħ: "h", ı: "i", ß: "ss", æ: "ae", œ: "oe" }
 const plain = (value: string) => value.toLowerCase().replace(/[łøđħıßæœ]/g, (letter) => PLAIN[letter]!)
@@ -192,6 +230,7 @@ export class Archive {
     // Archives made before these were kept.
     const has = this.db.query<{ name: string }, []>("PRAGMA table_info(posts)").all().map((column) => column.name)
     if (!has.includes("original")) this.db.exec("ALTER TABLE posts ADD COLUMN original TEXT NOT NULL DEFAULT ''")
+    if (!has.includes("interest")) this.db.exec("ALTER TABLE posts ADD COLUMN interest TEXT NOT NULL DEFAULT ''")
     if (!has.includes("links")) this.db.exec("ALTER TABLE posts ADD COLUMN links TEXT NOT NULL DEFAULT '[]'")
   }
 
@@ -215,7 +254,7 @@ export class Archive {
   /** The index shares row numbers with posts, so replacing one entry doesn't scan the rest. */
   private index(id: string) {
     const row = this.db.query<{ n: number; text: string; handle: string; name: string; folders: string | null }, [string]>(
-      `SELECT p.rowid AS n,p.text||' '||p.original AS text,p.handle,p.name,${FOLDERS} AS folders FROM posts p WHERE p.id=?`).get(id)!
+      `SELECT p.rowid AS n,p.text||' '||p.original||' '||p.interest AS text,p.handle,p.name,${FOLDERS} AS folders FROM posts p WHERE p.id=?`).get(id)!
     this.db.run("DELETE FROM search WHERE rowid=?", [row.n])
     this.db.run("INSERT INTO search(rowid,text,handle,name,folders) VALUES(?,?,?,?,?)",
       [row.n, plain(row.text), plain(row.handle), plain(row.name), plain((row.folders ?? "").replaceAll(SPLIT, " "))])
@@ -302,6 +341,39 @@ export class Archive {
     })()
   }
 
+  /**
+   * Agents, folder sync and the hosted library write bookmarks.json. This archive is
+   * what the page shows, so their confirmed bookmarks are copied in. A post already
+   * here only has its blanks filled. Returns what went wrong, if anything did.
+   */
+  absorb(home: string, now = Date.now()) {
+    const path = join(home, "bookmarks.json")
+    try {
+      const stamp = stampOf(path)
+      if (stamp === this.get("ledger")) return ""
+      const confirmed = readLedger(path).filter((entry) =>
+        entry?.confirmed !== false && typeof entry?.id === "string" && /^\d{1,19}$/.test(entry.id))
+      this.db.transaction(() => {
+        this.add(confirmed.filter(({ id }) => !this.has(id)).map((entry) => fromLedger(entry, now)), "file", now)
+        for (const entry of confirmed) {
+          const item = fromLedger(entry, now), before = this.one(item.id), blank = !before.handle && !before.name
+          const next = {
+            text: before.text || item.text, interest: before.interest || text(entry.interest, 1024),
+            handle: blank ? item.handle : before.handle, name: blank ? item.name : before.name,
+          }
+          if (next.text === before.text && next.interest === before.interest && next.handle === before.handle && next.name === before.name) continue
+          this.db.run("UPDATE posts SET text=?,interest=?,handle=?,name=? WHERE id=?",
+            [next.text, next.interest, next.handle, next.name, item.id])
+          this.index(item.id)
+        }
+        this.set("ledger", stamp)
+      })()
+      return ""
+    } catch {
+      return "Holmes couldn’t read the bookmarks your agents recorded, so some may be missing here. Check bookmarks.json in your Holmes folder."
+    }
+  }
+
   private put(id: string, key: string) {
     const filed = this.db.query<{ n: number }, [string]>("SELECT count(*) AS n FROM filed WHERE post=?").get(id)!.n
     if (filed >= MOST_FILED) return
@@ -330,7 +402,7 @@ export class Archive {
       binds.push(link[1]!)
     } else if (query && (UNSPACED.test(query) || !words)) {
       for (const word of query.toLowerCase().split(/\s+/)) {
-        where.push(`instr(lower(p.text||' '||p.original||' '||p.handle||' '||p.name||' '||ifnull(${FOLDERS},'')),?)>0`)
+        where.push(`instr(lower(p.text||' '||p.original||' '||p.interest||' '||p.handle||' '||p.name||' '||ifnull(${FOLDERS},'')),?)>0`)
         binds.push(word)
       }
     } else if (words) {

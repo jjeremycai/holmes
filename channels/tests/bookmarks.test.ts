@@ -254,9 +254,9 @@ test("a file without saved dates keeps its order, across pieces and a second imp
   expect(archive.fresh(0).total).toBe(0)
 })
 
-test("the file Grok Bot is asked for imports whole, twice, and its posts stay text", async () => {
+test("the file an agent is asked for imports whole, twice, and its posts stay text", async () => {
   const view = await Bun.file(new URL("../../src/bookmarks_view.blood", import.meta.url)).text()
-  const request = view.split('GROK_FILE_REQUEST: str = r##"')[1]!.split('"##')[0]!
+  const request = view.split('AGENT_FILE_REQUEST: str = r##"')[1]!.split('"##')[0]!
   const file = JSON.parse(request.slice(request.indexOf("\n{"), request.lastIndexOf("\n}") + 2))
   expect(file.complete).toBe(false)
   const sample = file.bookmarks[0]
@@ -267,7 +267,7 @@ test("the file Grok Bot is asked for imports whole, twice, and its posts stay te
   expect(await send()).toEqual({ added: 2, skipped: 0, last: "1900000000000000002" })
   expect(await send()).toMatchObject({ added: 0, skipped: 0 })
   const [image] = sample.images
-  expect(archive.one(sample.id)).toEqual({
+  expect(archive.one(sample.id)).toEqual({ interest: "",
     id: sample.id, url: sample.url, text: sample.text, original: "", handle: sample.authorHandle, name: sample.authorName,
     avatar: sample.authorAvatar, posted: Date.parse(sample.postedAt), saved: null, links: [], folders: sample.folders,
     pictures: [{ url: image.url, alt: image.description, video: false, width: image.width, height: image.height }],
@@ -293,6 +293,58 @@ test("the panel imports files, pages through cards and refuses bad input", async
   expect((await panel.handle({ action: "bookmarkImport", items: "x" })).error).toContain("JSON")
   expect((await panel.handle({ action: "bookmarkNonsense" })).error).toBe("Unknown action.")
   expect((await stat(join(home, "bookmarks/archive.sqlite"))).mode & 0o777).toBe(0o600)
+})
+
+const ledger = (entries: unknown) =>
+  writeFile(join(home, "bookmarks.json"), typeof entries === "string" ? entries : JSON.stringify(entries))
+const entry = (id: string, more = {}) => ({ id, url: "https://evil.example/", author: "", text: "", interest: "", kind: "user", route: "agent", confirmed: true, at: 0, ...more })
+
+test("bookmarks that agents, sync and the library recorded join the archive once", async () => {
+  archive.add([post(50, "The full post from X", { authorHandle: "potter" })], "file")
+  await ledger([
+    entry("50", { author: "someone", text: "Short", interest: "kilns", at: 9000 }),
+    entry("51", { author: "glazer", text: "Ash glaze", kind: "match", interest: "ash glazes", at: 5000 }),
+    entry("52", { author: "A Full Name" }), entry("53", { confirmed: false, at: 6000 }), entry("../x"),
+  ])
+  const panel = new Control(home, { read: async () => ({}), write: async () => {} }, {}, fetch, x([]))
+  const page = await panel.handle({ action: "bookmarks" })
+  expect(page).toMatchObject({ total: 3, problem: "", fresh: 0 })
+  // X's fuller copy stays. Only its blanks are filled, and no date is made up.
+  const full = archive.one("50")
+  expect(full).toMatchObject({ text: "The full post from X", handle: "potter", interest: "kilns" })
+  expect(full.saved).not.toBe(9000)
+  expect(archive.one("51")).toMatchObject({ url: "https://x.com/i/web/status/51", handle: "glazer", saved: 5000, posted: null })
+  expect(archive.one("52")).toMatchObject({ handle: "", name: "A Full Name", saved: null })
+  expect(archive.list({ query: "ash glazes" }).items.map((i) => i.id)).toEqual(["51"])
+  expect(archive.list({ query: "kilns" }).items.map((i) => i.id)).toContain("50")
+  // Confirming one adds it. Dropping others from the ledger loses nothing here.
+  await ledger([entry("53", { text: "Now saved", at: 8000 })])
+  expect((await panel.handle({ action: "bookmarkKeep" })).problem).toBe("")
+  expect((await panel.handle({ action: "bookmarks" })).total).toBe(4)
+  expect(archive.one("53")).toMatchObject({ text: "Now saved", saved: 8000 })
+})
+
+test("X fills in a recorded bookmark later, and it isn't emailed as new", async () => {
+  await ledger([entry("2", { text: "Short", at: 5000 })])
+  expect(archive.absorb(home)).toBe("")
+  await check(archive, x(down(3, 3)), false, 10000)
+  expect(archive.list({}).total).toBe(3)
+  expect(archive.one("2")).toMatchObject({ saved: 5000 })
+  expect(archive.one("2").text).not.toBe("Short")
+  expect(archive.fresh(0).total).toBe(2)
+})
+
+test("a damaged ledger is reported, and the archive still opens", async () => {
+  archive.add([post(50, "Kept")], "file")
+  const panel = new Control(home, { read: async () => ({}), write: async () => {} }, {})
+  for (const broken of ["{broken", "{}"]) {
+    await ledger(broken)
+    const page = await panel.handle({ action: "bookmarks" })
+    expect(page.total).toBe(1)
+    expect(page.problem).toContain("bookmarks.json")
+  }
+  await ledger([entry("51")])
+  expect(await panel.handle({ action: "bookmarks" })).toMatchObject({ total: 2, problem: "" })
 })
 
 test("a page of the longest posts stays under the panel's 1 MiB limit", () => {

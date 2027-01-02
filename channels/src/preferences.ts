@@ -39,7 +39,19 @@ export async function deliveryEnv(home: string, env: Env): Promise<Env> {
   if (config.publicUrl && config.sms)
     env = { ...env, TWILIO_WEBHOOK_URL: config.publicUrl.replace(/\/+$/, "") + "/webhooks/sms" }
   const names: Channel[] = []
+  if (Object.hasOwn(config, "sender") && typeof config.sender !== "string")
+    throw new Error("Invalid delivery settings")
+  if (Object.hasOwn(config, "emailProvider") && typeof config.emailProvider !== "string")
+    throw new Error("Invalid delivery settings")
+  if (Object.hasOwn(config, "emailWorkerUrl") && typeof config.emailWorkerUrl !== "string")
+    throw new Error("Invalid delivery settings")
   const result = { ...env }
+  if (config.sender?.trim()) result.HOLMES_SENDER_NAME = config.sender.trim()
+  // An empty choice in the panel is Resend, even if a Worker URL is still saved.
+  if (config.email && config.emailProvider !== undefined) {
+    result.HOLMES_EMAIL_PROVIDER = config.emailProvider || "resend"
+    if (config.emailProvider === "cloudflare") result.HOLMES_EMAIL_WORKER_URL = config.emailWorkerUrl?.trim() ?? ""
+  }
   for (const name of Object.keys(targets) as Channel[]) {
     // Pre-existing settings have neither of the new providers enabled.
     if ((name === "photon" || name === "linq") && !Object.hasOwn(config, name)) continue
@@ -51,9 +63,6 @@ export async function deliveryEnv(home: string, env: Env): Promise<Env> {
       result[key] = config[field]
     }
   }
-  // Files saved before this choice existed have no provider, which means Resend.
-  if (config.emailProvider !== undefined && typeof config.emailProvider !== "string") throw new Error("Invalid delivery settings")
-  result.HOLMES_EMAIL_PROVIDER = config.emailProvider ?? ""
   result.HOLMES_CHANNELS = names.join(",")
   return result
 }

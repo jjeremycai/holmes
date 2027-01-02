@@ -1,7 +1,8 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { route, channels } from "./adapters.ts"
-import { latest, pages, Store } from "./digests.ts"
+import { Notice } from "./bookmarks.ts"
+import { latest, pages, senderName, Store } from "./digests.ts"
 import { keychain } from "./credentials.ts"
 import { deliveryEnv } from "./preferences.ts"
 import { Service } from "./service.ts"
@@ -26,10 +27,11 @@ async function main() {
       return
     }
     const names = channels(env)
+    const persona = senderName(env)
     if (command === "preview") {
       console.log(
         JSON.stringify(
-          Object.fromEntries(names.map((name) => [name, pages(digest, name)])),
+          Object.fromEntries(names.map((name) => [name, pages(digest, name, persona)])),
           null,
           2,
         ),
@@ -42,6 +44,7 @@ async function main() {
       home,
       names.map((name) => route(name, env)),
       dir,
+      persona,
     )
     try {
       const results = await service.deliver(digest)
@@ -59,7 +62,7 @@ async function main() {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid port.")
   const replies = channels(env).filter((name) => name !== "email")
   if (!replies.length) throw new Error("Set HOLMES_CHANNELS to at least one chat for webhooks.")
-  const service = new Service(home, replies.map((name) => route(name, env)), dir)
+  const service = new Service(home, replies.map((name) => route(name, env)), dir, senderName(env))
   await service.start()
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -84,7 +87,7 @@ try {
   const safe =
     /^(Missing or invalid [A-Z_]+|Set HOLMES_CHANNELS .+|Use (send|preview).+|Invalid port\.)$/
   console.error(
-    err instanceof Error && safe.test(err.message)
+    err instanceof Notice || (err instanceof Error && safe.test(err.message))
       ? err.message
       : "Holmes channels failed. Check local configuration and status.",
   )

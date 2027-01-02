@@ -1,17 +1,19 @@
 # Holmes channels
 
-Send the newest saved digest by email, Telegram, Slack, Twilio SMS, Photon or Linq. In chat, reply to ask for the latest digest, pause delivery or leave a note. The adapters are TypeScript and run in a separate Bun process. They send when you run the command or turn on automatic delivery in settings. The digest itself runs on your agent's schedule. They read saved files and have no X tools.
+Send the newest saved digest by email, Telegram, Slack, Twilio SMS, Photon or Linq. You are Holmes, and deliveries arrive from **Billy** by default: emails send as `Billy <address>` (keeping the `Holmes · YYYY-MM-DD` subject line so reply matching stays intact), chat and text digests open with `Billy for Holmes · YYYY-MM-DD HH:MM`, and the Chat SDK bot persona defaults to `Billy`. Override the name in **Digest delivery → Sender name** or with `HOLMES_SENDER_NAME`.
 
-The control panel's Bookmarks page runs here too. It keeps its archive in `$HOLMES_HOME/bookmarks/archive.sqlite` and reads X through the `holmes bookmarks` command, so this process never sees your X sign-in. That command refuses unless Bookmarks is set to API. With Browser or Grok Bot, bookmarks arrive only as an imported file, and they never count as new for the bookmarks email. [Using it](../README.md#6-search-your-bookmarks) is covered in the main README.
+In chat, reply to ask for the latest digest, pause delivery or leave a note. The adapters are TypeScript and run in a separate Bun process. They send when you run the command or turn on automatic delivery in settings. The digest itself runs on Billy's schedule. They read saved files and have no X tools.
+
+The control panel's Bookmarks page runs here too. It keeps its archive in `$HOLMES_HOME/bookmarks/archive.sqlite` and reads X through the `holmes bookmarks` command, so this process never sees your X sign-in. That command refuses unless Bookmarks is set to API. On every choice, it also copies in confirmed bookmarks from `$HOLMES_HOME/bookmarks.json`, where agents, folder sync and the hosted library record them. Those and imported files never count as new for the bookmarks email. [Using it](../README.md#6-search-your-bookmarks) is covered in the main README.
 
 Holmes uses the MIT-licensed [Vercel Chat SDK](https://github.com/vercel/chat) with its [Telegram](https://chat-sdk.dev/adapters/official/telegram), [Slack](https://chat-sdk.dev/adapters/official/slack) and [Twilio](https://chat-sdk.dev/adapters/official/twilio) packages. Vercel hosting is optional. This service needs a persistent local filesystem.
 
 ## Set up delivery in Holmes
 
-1. Open **Digest delivery** in Holmes. Enable a provider and enter one destination. Each enabled service gets its own copy. Pick a single phone provider if you want one text per digest.
+1. Open **Digest delivery** in Holmes. Leave **Sender name** blank for `Billy` or enter your own name, then enable a provider and enter one destination. Each enabled service gets its own copy. Pick a single phone provider if you want one text per digest.
 2. Choose **Save credentials** for each provider, then **Save delivery**. The worker uses [Bun’s credential store](https://bun.com/docs/runtime/secrets), backed by Keychain on macOS, scoped to the Holmes folder. Only field presence comes back to the panel. Blank credential fields keep existing values. **Forget credentials** removes that provider’s saved entries after confirmation. A separate environment variable can still supply a value.
-3. Choose **Test connection**. These checks send no messages. They check the Resend domain list, Cloudflare sending limits, Telegram private chat, Slack bot identity, Twilio number, Photon users or Linq lines. A restricted Resend key may only confirm recognition. The Cloudflare check doesn't show whether your domain is set up or whether the token may send. Tests cannot prove delivery or incoming webhook reachability.
-4. Choose **Preview latest** to review a digest and its recipients before sending. **Start automatic delivery** requires confirmation and watches for a newer completed digest every 15 seconds. It does not generate the digest. Your agent does that on its schedule. Delivery attempts and replies appear under **Inbox, agent drafts and delivery history**.
+3. Choose **Test connection**. These checks send no messages. They check the Resend domain list, the Email Worker, Cloudflare sending limits, Telegram private chat, Slack bot identity, Twilio number, Photon users or Linq lines. A restricted Resend key may only confirm recognition. The Cloudflare API check doesn't show whether your domain is set up or whether the token may send. Tests cannot prove delivery or incoming webhook reachability.
+4. Choose **Preview latest** to review a digest and its recipients before sending. **Start automatic delivery** requires confirmation and watches for a newer completed digest every 15 seconds. It does not generate the digest. Billy does that on its schedule. Delivery attempts and replies appear under **Inbox, agent drafts and delivery history**.
 5. For chat replies, expand **Webhook addresses and listener port**. Enter the public HTTPS base URL of a proxy you manage. Forward only the listed paths to the local port and register them with the providers. For Twilio, use the exact generated address. Start, stop or restart the listener in the panel. Keep the settings port private.
 
 Closing the browser tab leaves Holmes running. Changing saved destinations or credentials stops the managed listener and automatic delivery. Start them again after changes or restarting Holmes. Existing hosted routines run independently.
@@ -20,16 +22,18 @@ Closing the browser tab leaves Holmes running. Changing saved destinations or cr
 
 Pick one under **Digest delivery → Email → Send with**. Both the digest and the new-bookmarks email use it. Settings saved before this choice existed use Resend.
 
-| | Resend | Cloudflare Email Sending | Gmail through your agent |
-| --- | --- | --- | --- |
-| You need | A verified domain and an API key | A domain on Cloudflare DNS, set up under **Email Service > Email Sending**, your account ID and an API token with the Email Sending Edit permission | An agent connected to your Gmail, such as Grok Bot |
-| Format | HTML and plain text | HTML and plain text | Plain text |
-| Who sends | Holmes | Holmes | The agent |
-| Holmes knows | The provider accepted it | The provider accepted it | Only what the agent reports |
+| | Resend | Cloudflare Email Worker | Cloudflare API | Gmail through your agent |
+| --- | --- | --- | --- | --- |
+| You need | A verified domain and an API key | A domain on Cloudflare DNS set up under **Email Service > Email Sending**, and [the Worker](../README.md#2-email-sending-workersemail) with its URL and secret | The same domain setup, your account ID and an API token with the Email Sending Edit permission | An agent connected to your Gmail, such as Grok Bot |
+| Format | HTML and plain text | HTML and plain text | HTML and plain text | Plain text |
+| Who sends | Holmes | Your Worker, when Holmes asks | Holmes | The agent |
+| Holmes knows | The provider accepted it | The provider accepted it | The provider accepted it | Only what the agent reports |
 
 The emails load post pictures from X when you open them. Your mail app may block or proxy those.
 
-**Cloudflare.** Holmes calls the [REST API](https://developers.cloudflare.com/email-service/api/send-emails/rest-api/) from your computer. On the Workers Free plan it only sends to addresses verified in your account. The API has no idempotency key. Holmes records each email before sending and never repeats one with an unclear result, so a timeout can mean a missing email but not a second copy. After an unclear bookmarks email, those posts are included again the next time new ones arrive and you choose to send. If Cloudflare clearly refuses, the panel says why and you can send again. Resend requests carry an idempotency key as well.
+**Cloudflare.** The two choices are separate, and Holmes never uses one in place of the other. With **Cloudflare Email Worker**, this computer holds only the Worker's secret, and the Worker can limit senders and recipients. An email over about 500 KB goes to the Worker as text, and the Worker makes simple HTML from it. With **Cloudflare API**, Holmes calls the [REST API](https://developers.cloudflare.com/email-service/api/send-emails/rest-api/) from your computer with your token. On the Workers Free plan both only send to addresses verified in your account.
+
+Neither has an idempotency key. Holmes records each email before sending and never repeats one with an unclear result, so a timeout can mean a missing email but not a second copy. After an unclear bookmarks email, those posts are included again the next time new ones arrive and you choose to send. If Cloudflare clearly refuses, the panel says why and you can send again. Resend requests carry an idempotency key as well.
 
 ### Send from Gmail with an agent
 
@@ -52,11 +56,11 @@ Know the limits before you turn this on:
 
 Enable **Let an agent handle replies** and save. Under **Connect an agent**, copy the generated stdio configuration. Add the replies server to a separate routine, give it the reply prompt and a schedule, and verify `reply_list` works. The agent sees existing and future private notes. Turning access off blocks new tool calls. The server provides no sending or publishing tool.
 
-For email, enter a mailbox the agent can read. New digests sent through Resend or Cloudflare use that address as Reply-To. Gmail through your agent doesn't. The agent uses its own mailbox connection to check the original thread and sender authentication before calling `email_reply_save`. Holmes matches the configured sender, inbox and reply subject and deduplicates by message ID. It relies on the agent for mailbox verification. There is no automatic mailbox polling by Holmes. Chat commands stay local. Email replies are notes, including messages that look like commands. The agent can call `reply_resolve` once per pending note to save a local result or draft.
+For email, enter a mailbox the agent can read. New digests sent through Resend or either Cloudflare choice use that address as Reply-To. Gmail through your agent doesn't. The agent uses its own mailbox connection to check the original thread and sender authentication before calling `email_reply_save`. Holmes matches the configured sender, inbox and reply subject and deduplicates by message ID. It relies on the agent for mailbox verification. There is no automatic mailbox polling by Holmes. Chat commands stay local. Email replies are notes, including messages that look like commands. The agent can call `reply_resolve` once per pending note to save a local result or draft.
 
 ## Optional CLI setup
 
-Alternatively, set `HOLMES_CHANNELS` in the sender environment. This overrides the entire file, including recipients. Set the corresponding destination variables from the table below. When using the panel, omit `HOLMES_CHANNELS`. The standalone sender can use credentials saved in the panel.
+Alternatively, set `HOLMES_CHANNELS` in the sender environment. This overrides the entire file, including recipients. Set the corresponding destination variables from the table below, and optionally `HOLMES_SENDER_NAME` (defaults to `Billy`). When using the panel, omit `HOLMES_CHANNELS`. The standalone sender can use credentials saved in the panel.
 
 ## Preview
 
@@ -80,12 +84,15 @@ For environment-only deployments use these settings. Keep them out of Git and co
 
 | Channel | Required settings | Setup |
 | --- | --- | --- |
-| Email | `HOLMES_EMAIL_FROM`, `HOLMES_EMAIL_TO`, and `RESEND_API_KEY` or `HOLMES_EMAIL_PROVIDER=cloudflare` with `HOLMES_CLOUDFLARE_ACCOUNT_ID` and `HOLMES_CLOUDFLARE_API_TOKEN` | Use a verified sender and one recipient. Without `HOLMES_EMAIL_PROVIDER`, Holmes uses [Resend](https://resend.com/docs/api-reference/emails/send-email). `gmail` needs only the recipient and [an agent that sends it](#send-from-gmail-with-an-agent). Email replies require the agent mailbox setup above. |
-| Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`, `HOLMES_TELEGRAM_CHAT_ID` | Start a private chat with the bot. Use the positive numeric ID of the recipient. Register the bot webhook at `/webhooks/telegram` with the same secret token. |
-| Slack | `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `HOLMES_SLACK_CHANNEL_ID`, `HOLMES_SLACK_USER_ID` | Use a DM or dedicated private channel. Give the bot permission to post and subscribe to message events for that conversation at `/webhooks/slack`. Only the specified user in that conversation can issue commands. Everyone in that channel can read the digest. |
-| Twilio SMS (`sms`) | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `HOLMES_SMS_TO`, `TWILIO_WEBHOOK_URL` | Use two phone numbers in E.164 format. Set the Twilio number's incoming message webhook to POST to the exact public HTTPS URL ending in `/webhooks/sms`. Twilio uses that URL to sign requests. |
-| [Photon](https://photon.codes/docs/beta/integrations/chat-sdk) (`photon`) | `PHOTON_PROJECT_ID`, `PHOTON_AGENT_USER_ID`, `PHOTON_API_KEY`, `PHOTON_WEBHOOK_SECRET`, `HOLMES_PHOTON_USER_ID` | Connect a sending Agent User in a Photon Beta project. Choose an existing recipient on the same platform. Enter the recipient’s `pho_usr_…` ID in Holmes. Subscribe to `message.received` at `/webhooks/photon` and use its signing secret. |
-| [Linq](https://docs.linqapp.com/channel/imessage/guides/integrations/chat-sdk/) (`linq`) | `LINQ_API_KEY`, `LINQ_WEBHOOK_SECRET`, `HOLMES_LINQ_TO` | Activate a sending line. Enter the recipient’s phone number with + and country code. Linq selects the outgoing line. Subscribe to `message.received` at `/webhooks/linq` and use its signing secret. |
+| Email (Resend) | `RESEND_API_KEY`, `HOLMES_EMAIL_FROM`, `HOLMES_EMAIL_TO` | Default email provider. Use a verified sender and one recipient. When `HOLMES_EMAIL_FROM` is a bare address, Holmes sends from `Billy <address>` (or `$HOLMES_SENDER_NAME <address>`); an explicit `Name <address>` is kept as given. Subject is `Holmes · YYYY-MM-DD` through [Resend](https://resend.com/docs/api-reference/emails/send-email). |
+| Email (Cloudflare Worker) | `HOLMES_EMAIL_WORKER_URL`, `HOLMES_EMAIL_WORKER_KEY`, `HOLMES_EMAIL_FROM`, `HOLMES_EMAIL_TO` | Deploy [`workers/email`](../workers/email) to your Cloudflare account and onboard your sending domain in Cloudflare Email Sending. Uses the same `Billy <address>` sender, `Holmes · YYYY-MM-DD` subject, `HOLMES_REPLY_TO` header and one-attempt delivery ledger as Resend. Free to verified destination addresses on Workers Free. |
+| Email (Cloudflare API) | `HOLMES_EMAIL_PROVIDER=cloudflare-api`, `HOLMES_CLOUDFLARE_ACCOUNT_ID`, `HOLMES_CLOUDFLARE_API_TOKEN`, `HOLMES_EMAIL_FROM`, `HOLMES_EMAIL_TO` | Sends from this computer with no Worker. Same sender, subject, Reply-To and one-attempt rules. |
+| Email (Gmail) | `HOLMES_EMAIL_PROVIDER=gmail`, `HOLMES_EMAIL_TO` | Needs [an agent that sends it](#send-from-gmail-with-an-agent). |
+| Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`, `HOLMES_TELEGRAM_CHAT_ID` | Name your bot `Billy` in BotFather if you want the chat profile to match. Start a private chat, use the positive numeric recipient ID, and register `/webhooks/telegram` with the same secret token. |
+| Slack | `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `HOLMES_SLACK_CHANNEL_ID`, `HOLMES_SLACK_USER_ID` | Name your Slack bot `Billy` in your app settings, use a DM or dedicated private channel, and subscribe to message events at `/webhooks/slack`. Only the specified user in that conversation can issue commands. |
+| Twilio SMS (`sms`) | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `HOLMES_SMS_TO`, `TWILIO_WEBHOOK_URL` | Use two phone numbers in E.164 format. Set the Twilio number's incoming message webhook to POST to the exact public HTTPS URL ending in `/webhooks/sms`. Messages start with `Billy for Holmes · ...`. |
+| [Photon](https://photon.codes/docs/beta/integrations/chat-sdk) (`photon`) | `PHOTON_PROJECT_ID`, `PHOTON_AGENT_USER_ID`, `PHOTON_API_KEY`, `PHOTON_WEBHOOK_SECRET`, `HOLMES_PHOTON_USER_ID` | Connect a sending Agent User (named `Billy` if desired) in a Photon Beta project. Enter the recipient’s `pho_usr_…` ID and subscribe to `message.received` at `/webhooks/photon`. |
+| [Linq](https://docs.linqapp.com/channel/imessage/guides/integrations/chat-sdk/) (`linq`) | `LINQ_API_KEY`, `LINQ_WEBHOOK_SECRET`, `HOLMES_LINQ_TO` | Activate a sending line, enter the recipient’s phone number with + and country code, and subscribe to `message.received` at `/webhooks/linq`. Messages start with `Billy for Holmes · ...`. |
 
 For example, to receive a digest through Linq, enable Linq in the panel and save your number. Supply `LINQ_API_KEY` and `LINQ_WEBHOOK_SECRET` to both processes. Leave `HOLMES_CHANNELS` unset. Register an HTTPS endpoint such as `https://hooks.example.org/webhooks/linq` and forward that path to the listener below. Keep port 4817, the settings panel, private.
 
