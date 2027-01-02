@@ -32,9 +32,15 @@ export interface WorkerExportedHandler<E = unknown> {
   fetch(request: Request, env: E, ctx: WorkerExecutionContext): Response | Promise<Response>
 }
 
+export interface RateLimit {
+  limit(options: { key: string }): Promise<{ success: boolean }>
+}
+
 export interface Env {
   EMAIL: SendEmail
   HOLMES_EMAIL_KEY?: string
   ALLOWED_FROM?: string
   ALLOWED_TO?: string
+  KEY_LIMIT?: RateLimit
+  SEND_LIMIT?: RateLimit
 }

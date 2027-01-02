@@ -1,6 +1,7 @@
 import type { Channel } from "./digests.ts"
 import type { Env } from "./credentials.ts"
-import { emailProvider, parseEmailFrom, parseHttpsWorkerUrl } from "./adapters.ts"
+import { Notice } from "./bookmarks.ts"
+import { emailProvider, parseEmailFrom, parseHttpsWorkerUrl, workerRefusals } from "./adapters.ts"
 
 // Only fixed read-only provider endpoints. Never forward redirects, payloads,
 // credential-bearing URLs or exception messages to the browser.
@@ -14,6 +15,9 @@ export async function probe(channel: Channel, e: Env, request: typeof fetch = fe
     if (!response.ok) {
       if (channel === "email" && response.status === 401 && json.name === "restricted_api_key")
         return { restricted: true }
+      // The user's own Worker. Its status says what to fix, and the words are ours.
+      if (channel === "email" && emailProvider(e) === "cloudflare" && workerRefusals[response.status] && typeof json.error === "string")
+        throw new Notice(workerRefusals[response.status]!)
       throw Error()
     }
     return json

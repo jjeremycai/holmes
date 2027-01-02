@@ -143,12 +143,33 @@ test("the Email Worker gets the designed email, and only its own early answers c
     answer = reply
     return email(worker).send(mail, "key").then(() => "accepted", (e) => e instanceof Refused ? "refused" : "unclear")
   }
-  for (const status of [400, 401, 403, 413, 503]) {
+  for (const status of [400, 401, 403, 413, 429, 503]) {
     expect(await outcome(() => Response.json({ error: "SECRET detail" }, { status }))).toBe("refused")
     expect(await outcome(() => new Response("<html>", { status }))).toBe("unclear")
   }
+  answer = () => Response.json({ error: "SECRET detail", code: "E_DAILY_LIMIT_EXCEEDED" }, { status: 429 })
+  await expect(email(worker).send(mail, "key")).rejects.toThrow("daily sending limit")
   expect(await outcome(() => Response.json({ error: "Email delivery failed." }, { status: 502 }))).toBe("unclear")
   expect(await outcome(() => Response.json({}))).toBe("unclear")
+})
+
+test("a refused Worker key says what to fix, and the digest isn't left unclear", async () => {
+  await settings({ emailProvider: "cloudflare", emailWorkerUrl: worker.HOLMES_EMAIL_WORKER_URL })
+  await saveDigest()
+  for (const [status, words] of [[401, "secret"], [503, "not the example"]] as const) {
+    answer = () => Response.json({ error: "SECRET detail" }, { status })
+    const tested = await panel(worker).handle({ action: "test", channel: "email" })
+    expect(tested.error).toContain(words)
+    expect(JSON.stringify(tested)).not.toContain("SECRET")
+  }
+  // Something else answering at that address says nothing about the key.
+  answer = () => new Response("<html>", { status: 503 })
+  expect((await panel(worker).handle({ action: "test", channel: "email" })).error).toContain("Connection failed")
+
+  answer = () => Response.json({ error: "SECRET detail" }, { status: 401 })
+  const p = panel(worker), { token } = await p.handle({ action: "preview" })
+  await p.handle({ action: "send", confirm: token })
+  expect(await history()).toEqual(["refused"])
 })
 
 test("neither Cloudflare choice ever stands in for the other", async () => {

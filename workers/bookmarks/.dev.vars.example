@@ -1,1 +1,1 @@
-HOLMES_LIBRARY_KEY=replace-with-openssl-rand-hex-32 # Private bearer secret shared with Holmes (at least 16 chars)
+HOLMES_LIBRARY_KEY=replace-with-openssl-rand-hex-32 # Your own secret, from: openssl rand -hex 32. This example is refused.

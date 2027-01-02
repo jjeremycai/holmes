@@ -15,7 +15,7 @@
   "cloudflare": {
     "bindings": {
       "HOLMES_LIBRARY_KEY": {
-        "description": "Private bearer secret shared with Holmes (at least 16 characters). Generate with: openssl rand -hex 32"
+        "description": "Your own secret, shared with Holmes. Generate it with: openssl rand -hex 32. The example text is refused."
       }
     }
   },

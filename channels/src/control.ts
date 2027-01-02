@@ -311,7 +311,10 @@ export class Control {
         if (destination?.channel === "email" && destination.handoff)
           throw new Notice("Holmes can't test Gmail. Ask your agent to check its Gmail connection.")
         try { return { message: await probe(channel, env, this.request) } }
-        catch { throw new Notice("Connection failed. Check the account, recipient, permissions and network.") }
+        catch (error) {
+          if (error instanceof Notice) throw error
+          throw new Notice("Connection failed. Check the account, recipient, permissions and network.")
+        }
       }
       if (action === "save" || action === "forget") {
         const saved = await this.stored()

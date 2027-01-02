@@ -21,7 +21,9 @@ The settings page runs on your computer too. Pick Browser, API or Agent for each
 
 The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The Bookmarks page and the optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. Digests arrive from **Billy** by default.
 
-It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can be Billy. [Grok Bot](#use-it-with-grok-bot) is one of them, and you don't need it. By default everything stays in one folder on your computer.
+It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can be Billy. [Grok Bot](#use-it-with-grok-bot) is one of them, and you don't need it.
+
+**You run Holmes yourself, with your own accounts and keys.** There's no Holmes service to sign up for. By default everything stays in one folder on your computer. The [Cloudflare Workers](#optional-cloudflare-workers) are optional and run in your own account.
 
 > [!WARNING]
 > **Browser mode can get your X account permanently suspended.** [X's developer guidelines](https://github.com/xdevplatform/docs/blob/main/developer-guidelines.mdx) say non-API automation, including browser automation, results in permanent suspension. The API is the route X permits. A browser signed in to X can also post and send messages, even when your agent only has the Holmes read server.
@@ -48,14 +50,29 @@ The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions
 
 ## Set it up
 
-Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). On Apple Silicon, install the Xcode command line tools. On Linux you need Clang, libcurl and OpenSSL development headers. The native server uses libcurl for HTTPS and the system SHA-256 implementation for sign-in.
+You need [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) to build Holmes, and [Bun 1.5](https://bun.com/docs/installation) for the control panel. On a Mac with Apple Silicon, install the Xcode command line tools with `xcode-select --install`, then Blood:
+
+```sh
+mkdir -p ~/blood && cd ~/blood
+base=https://github.com/anomalyco/blood/releases/download/v0.0.25
+curl -fsSLO "$base/blood-0.0.25-macos-arm64.tar.gz"
+curl -fsSLO "$base/SHA256SUMS.txt"
+shasum -a 256 --ignore-missing -c SHA256SUMS.txt
+tar xzf blood-0.0.25-macos-arm64.tar.gz
+export PATH="$HOME/blood:$PATH"
+cd ~
+```
+
+Add the `export` line to `~/.zshrc` to keep `blood` available in new terminals. Blood 0.0.25 has no Intel Mac build. On Linux you need Clang, libcurl and OpenSSL development headers, and the commands are [under Grok Bot](#use-it-with-grok-bot). The native server uses libcurl for HTTPS and the system SHA-256 implementation for sign-in.
+
+Then get Holmes and build it:
 
 ```sh
 git clone https://github.com/jjeremycai/holmes
 cd holmes
 blood pkg fetch
 blood build -o holmes
-# For the control panel, Bookmarks, delivery and agent replies, install Bun and both dependency sets
+# For the control panel, Bookmarks, delivery and agent replies, install both dependency sets
 bun install --frozen-lockfile
 (cd channels && bun install --frozen-lockfile)
 # Optional local launcher on macOS
@@ -368,9 +385,19 @@ More than about 13,000 posts may not fit in one day's free writes. If the limit 
 
 Sends digest emails through Cloudflare Email Service's native `send_email` Worker binding (`EMAIL`) instead of Resend, keeping `Billy <address>` as the default sender, `Holmes · YYYY-MM-DD` subjects, `Reply-To`, local SQLite delivery records and no-auto-resend rules.
 
-- **Setup & privacy.** Your sending domain must use Cloudflare DNS and have Email Sending enabled (**Compute → Email Service → Email Sending → Onboard Domain**, or `npx wrangler email sending enable yourdomain.com`). Set `HOLMES_EMAIL_KEY` (`openssl rand -hex 32`) when prompted during deploy; unauthenticated requests are rejected.
+- **Setup & privacy.** Your sending domain must use Cloudflare DNS and have Email Sending enabled (**Compute → Email Service → Email Sending → Onboard Domain**, or `npx wrangler email sending enable yourdomain.com`). Generate a key with `openssl rand -hex 32` and paste it as `HOLMES_EMAIL_KEY` during deploy, replacing the example text. Nothing answers without it, and the Worker refuses a missing, short or example key.
 - **What it costs.** On **Workers Free**, Cloudflare Email Sending is free to [verified destination addresses](https://developers.cloudflare.com/email-service/platform/pricing/) on your Cloudflare account (ideal when sending digests to yourself). On **Workers Paid** ($5/month), 3,000 outbound emails/month to any address are included ($0.35 per 1,000 after), and verified-destination sends do not count against the quota.
 - **Point Holmes at it.** In **Digest delivery → Email**, choose **Cloudflare Email Worker** under **Send with**, enter your Worker URL, `Sender email` (`digest@yourdomain.com`) and `Email Worker secret` (`HOLMES_EMAIL_KEY`), click **Save credentials**, then **Save delivery** and **Test connection**. For CLI/environment deployments (`HOLMES_CHANNELS=email`), set `HOLMES_EMAIL_WORKER_URL`, `HOLMES_EMAIL_WORKER_KEY`, `HOLMES_EMAIL_FROM` and `HOLMES_EMAIL_TO`.
+
+Or from a clone: run `npm install` and `npm run deploy` in `workers/email`, then `npx wrangler secret put HOLMES_EMAIL_KEY`.
+
+**If you deployed with the example key, replace it now.** That text is public, so anyone who found your Worker could send email from your domain. Run `npx wrangler secret put HOLMES_EMAIL_KEY --name holmes-email` with a new key, using your Worker's name, or change it in Cloudflare under the Worker's **Settings → Variables and Secrets**. Save the same key in Holmes as **Email Worker secret**. Then update the Worker. A key you generated keeps working.
+
+**Limit what a leaked key could do.** The Worker sends to one address at a time and about 10 emails a minute. To allow only your own addresses, add `ALLOWED_TO` and `ALLOWED_FROM` the same way, with `npx wrangler secret put ALLOWED_TO`. Each takes one address, or several separated by commas.
+
+**Update one you already have.** Deployed with the button: copy `src/`, `package.json` and `tsconfig.json` from [`workers/email`](workers/email) over your copy, and delete its lockfile if it has one. Keep your Worker's `name` in `wrangler.jsonc` and take the other settings from ours. Commit, and Cloudflare deploys it. From a clone: pull, then run `npm install && npm run deploy` in `workers/email`. If you set `ALLOWED_TO` or `ALLOWED_FROM` in the dashboard, check they're still there afterwards.
+
+To try either Worker on your computer without deploying, run `npm install` in its folder, copy `.dev.vars.example` to `.dev.vars`, put a generated key in it and run `npm run dev`. Emails are only printed, not sent.
 
 ## Safety
 
@@ -396,7 +423,7 @@ blood test
 blood build -o holmes
 ```
 
-The other checks need Bun 1.5, Python 3.10+ and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
+The other checks need Bun 1.5, Python 3.10+ (newer than the one Apple includes) and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
 
 ```sh
 bun run check

@@ -2,7 +2,12 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "holmes-email",
   "main": "./src/index.ts",
-  "compatibility_date": "2027-01-01",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // Old versions, perhaps with an old key, don't get addresses of their own.
+  "preview_urls": false,
+  // Keeps ALLOWED_FROM and ALLOWED_TO when they were set in the dashboard.
+  "keep_vars": true,
   "observability": {
     "enabled": true,
     "traces": {
@@ -13,5 +18,10 @@
     {
       "name": "EMAIL"
     }
+  ],
+  // Per minute: requests from one address, and emails in all. Change a namespace_id if another Worker of yours uses it.
+  "ratelimits": [
+    { "name": "KEY_LIMIT", "namespace_id": "481503", "simple": { "limit": 30, "period": 60 } },
+    { "name": "SEND_LIMIT", "namespace_id": "481504", "simple": { "limit": 10, "period": 60 } }
   ]
 }
