@@ -204,6 +204,10 @@ export class Archive {
   has(id: string) {
     return !!this.db.query("SELECT 1 FROM posts WHERE id=?").get(id)
   }
+  /** Whether X itself has sent this post. One from a file says nothing about what came before it. */
+  listed(id: string) {
+    return !!this.db.query("SELECT 1 FROM posts WHERE id=? AND arrived<>0").get(id)
+  }
   private total() {
     return this.db.query<{ n: number }, []>("SELECT count(*) AS n FROM posts").get()!.n
   }
@@ -226,18 +230,54 @@ export class Archive {
   }
 
   /**
-   * Keep these posts. X lists bookmarks newest first and never says when each was
-   * saved, so their order is kept instead of inventing a date.
+   * Places for the new posts in a file that is newest first and has no saved dates.
+   * Ones that follow a post already here go right below it. The rest go on top.
    */
-  add(items: Incoming[], from: "newest" | "older" | "file", now = Date.now()) {
+  private places(items: Incoming[], after: string, now: number) {
+    const rank = (id: string) => this.db.query<{ rank: number }, [string]>("SELECT rank FROM posts WHERE id=?").get(id)?.rank
+    const places = new Map<string, number>()
+    let above = after ? rank(after) : undefined
+    let run: string[] = []
+    const place = () => {
+      let first = above, step = 1
+      if (first === undefined) {
+        const highest = this.db.query<{ rank: number | null }, []>("SELECT max(rank) AS rank FROM posts").get()!.rank ?? 0
+        first = Math.max(now, highest + run.length) + 1
+      } else {
+        const below = this.db.query<{ rank: number | null }, [number]>("SELECT max(rank) AS rank FROM posts WHERE rank<?").get(first)!.rank
+        if (below !== null) step = Math.min(1, (first - below) / (run.length + 1))
+      }
+      run.forEach((id, i) => places.set(id, first - step * (i + 1)))
+      run = []
+    }
+    for (const { id } of items) {
+      const known = rank(id)
+      if (known === undefined) {
+        if (!places.has(id) && !run.includes(id)) run.push(id)
+        continue
+      }
+      if (run.length) place()
+      above = known
+    }
+    if (run.length) place()
+    return places
+  }
+
+  /**
+   * Keep these posts. X lists bookmarks newest first and never says when each was
+   * saved, so their order is kept instead of inventing a date. A post's "arrived" is
+   * the check that found it, -1 when X sent it but it isn't new, or 0 from a file.
+   */
+  add(items: Incoming[], from: "newest" | "older" | "file", now = Date.now(), order?: { after: string }) {
     return this.db.transaction(() => {
+      const places = order && this.places(items, order.after, now)
       const oldest = this.db.query<{ rank: number | null }, []>("SELECT min(rank) AS rank FROM posts").get()!.rank
       const top = from === "older" && oldest !== null ? oldest - 1 : now
       let added = 0
       items.forEach((item, i) => {
         const isNew = !this.has(item.id)
         if (isNew) added++
-        const rank = from === "file" ? item.saved ?? item.posted ?? top - i : top - i
+        const rank = from === "file" ? places?.get(item.id) ?? item.saved ?? item.posted ?? top - i : top - i
         // A second copy fills in what X knows now. It never loses the saved date or the order.
         this.db.run(
           `INSERT INTO posts(id,url,text,handle,name,avatar,posted,saved,pictures,rank,arrived,original,links)
@@ -247,10 +287,12 @@ export class Archive {
            posted=coalesce(excluded.posted,posted), saved=coalesce(saved,excluded.saved),
            pictures=CASE WHEN excluded.pictures='[]' OR (instr(excluded.pictures,'"width":0') AND instr(pictures,'"width":')
              AND NOT instr(pictures,'"width":0')) THEN pictures ELSE excluded.pictures END,
+           rank=CASE WHEN arrived=0 AND saved IS NULL AND excluded.arrived<>0 THEN excluded.rank ELSE rank END,
+           arrived=CASE WHEN arrived=0 AND excluded.arrived<>0 THEN -1 ELSE arrived END,
            original=coalesce(nullif(excluded.original,''),original),
            links=CASE WHEN excluded.links='[]' THEN links ELSE excluded.links END`,
           [item.id, item.url, item.text, item.handle, item.name, item.avatar, item.posted, item.saved ?? null,
-            JSON.stringify(item.pictures), rank, from === "newest" ? now : 0,
+            JSON.stringify(item.pictures), rank, from === "newest" ? now : from === "older" ? -1 : 0,
             item.original, JSON.stringify(item.links)],
         )
         for (const name of item.folders) this.put(item.id, this.addFolder(name))
@@ -407,7 +449,8 @@ function within(page: Promise<string>, ms: number) {
 
 /**
  * The first check reads one page of 100. Later ones start small and stop at a post
- * that is already here. Nothing is kept unless the whole gap was read, so a failed
+ * X has sent before. One from a file doesn't stop it, because a file can have gaps.
+ * Nothing is kept unless the whole gap was read, so a failed
  * check can't hide the posts it missed.
  */
 export async function check(archive: Archive, read: ReadPage, older: boolean, now = Date.now(), deadline = DEADLINE) {
@@ -428,7 +471,7 @@ export async function check(archive: Archive, read: ReadPage, older: boolean, no
     const page = fromX(await next(size, cursor))
     found.push(...page.items)
     cursor = page.next
-    if (first || !cursor || page.items.some((item) => archive.has(item.id))) break
+    if (first || !cursor || page.items.some((item) => archive.listed(item.id))) break
     if (Date.now() - started > LAST_START) throw new Notice(SLOW)
   }
   const added = archive.add(found, "newest", now)

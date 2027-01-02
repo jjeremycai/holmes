@@ -94,14 +94,14 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial:
             framed(PAGE).replace("@WARNING@", BROWSER_WARNING).replace("@GUIDELINES@", X_GUIDELINES).replace("@GROKBOT@", GROK_BOT_REQUEST))
     }
     if request_line[0] == "GET" && path == "/bookmarks" {
-        return respond(fd, "200 OK", "text/html", framed(BOOKMARKS_PAGE))
+        return respond(fd, "200 OK", "text/html", framed(BOOKMARKS_PAGE).replace("@GROKFILE@", GROK_FILE_REQUEST).replace("@GUIDELINES@", X_GUIDELINES))
     }
     if request_line[0] == "GET" && path == "/browsers" {
         return respond(fd, "200 OK", "application/json", browser_list(home)?)
     }
     if request_line[0] == "POST" && path.starts_with("/routes/") {
         let parts = path.split("/")
-        let err = "Choose browser or api for each task, on or off for interest bookmarks, and a listed browser."
+        let err = "Choose browser or api for each task, or grok-bot for the feed and bookmarks, on or off for interest bookmarks, and a listed browser."
         if parts.len() != 5 && parts.len() != 7 && parts.len() != 8 { return respond(fd, "400 Bad Request", "text/plain", err) }
         // The shorter forms leave the newer choices alone.
         let r = routes(home, .Read) ?? defaults()

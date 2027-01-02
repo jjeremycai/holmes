@@ -182,7 +182,9 @@ export class Control {
         if (!Array.isArray(input.items)) throw new Notice("Choose a bookmarks file in JSON.")
         archive.addFolders(input.folders)
         const items = input.items.map(fromFile).filter((item: unknown) => item !== undefined)
-        return { added: archive.add(items, "file"), skipped: input.items.length - items.length }
+        const after = typeof input.after === "string" ? input.after : ""
+        const added = archive.add(items, "file", undefined, input.ordered === true ? { after } : undefined)
+        return { added, skipped: input.items.length - items.length, last: items.at(-1)?.id ?? after }
       } else if (action === "bookmarkFolder") archive.createFolder(input.name)
       else if (action === "bookmarkFolderDelete") archive.deleteFolder(input.name)
       else if (action === "bookmarkFile") archive.file(String(input.id), input.folder, input.on === true)

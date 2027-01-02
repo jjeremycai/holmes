@@ -20,6 +20,8 @@ priv fn quoted(text: str) -> str {
 // user's, so it needs its own copy of Holmes. The settings page shows this too.
 priv const GROK_BOT_REQUEST: str = "Install Holmes on your own cloud computer, not on mine. Follow the Grok Bot steps at https://github.com/jjeremycai/holmes#use-it-with-grok-bot, then run /workspace/holmes/holmes setup and follow what it prints. Add only the digest server. Let me sign in to X myself."
 
+priv const GROK_SETUP: str = "### Grok Bot reads X\n\nOnly Grok Bot can follow this choice, and only from a copy of Holmes on its own computer. A choice saved in another copy doesn't reach it. The user opens that computer, takes control and signs in to X themselves. Every Bot on the account shares that sign-in. Mentions come from Grok Bot's built-in X search. Never use the X plugin or the X API for these tasks.\n\n"
+
 priv fn argument(text: str) -> str {
     if text.contains(" ") || text.contains("'") || text.contains("\"") { quoted(text) } else { text.clone() }
 }
@@ -46,7 +48,7 @@ priv fn describe(r: Routes) -> str {
 }
 
 priv fn choose(home: str, changes: [str]) -> str needs { std.sys.Fs, System } fails { Problem } {
-    let err = problem("Use feed, bookmarks, posting or messages with =browser or =api, saves with =on or =off, and browser with =aside, =playwright, =chrome-devtools, =agent-browser, =blood-browser, =grok-bot or =other.")
+    let err = problem("Use feed or bookmarks with =grok-bot, =browser or =api, posting or messages with =browser or =api, saves with =on or =off, and browser with =aside, =playwright, =chrome-devtools, =agent-browser, =blood-browser or =other.")
     if changes.len() == 0 { fail err }
     let r = routes(home, .Read)?
     for change in changes {
@@ -97,12 +99,13 @@ priv fn setup_guide(home: str) -> str needs { std.sys.Fs, System } fails { Probl
     out.push("Codex:\n\n    codex mcp add holmes-$mode --env $folder -- $binary $mode\n\n")
     out.push("Grok Bot, only if this copy is on Grok Bot's own computer. It can't start a copy on the user's computer. Add it yourself, or the user can under Connect apps > Add a custom connector, with the type Command:\n\n    Name: holmes-$mode\n    Command: /usr/bin/env\n    Arguments: ${argument("HOLMES_HOME=$home")} ${argument(executable()?)} $mode\n\nEvery Bot on the account can use this server and read its files. Sign in with --read-only, and leave out the `post` and `dms` servers.\n\n")
     out.push("Reconnect, then call `digest_read` to check it works.\n\n")
-    out.push("## 2. Ask the user how to reach X\n\nBrowser uses a browser signed in to X. API costs money. Tell them this before they choose Browser:\n\n> $BROWSER_WARNING\n>\n> $X_GUIDELINES\n\nSave their answers, for example:\n\n    $run set feed=browser bookmarks=browser posting=browser browser=aside\n\n")
+    out.push("## 2. Ask the user how to reach X\n\nBrowser uses a browser signed in to X. API costs money. Grok Bot, for the feed and bookmarks only, uses the browser on its own cloud computer and the user's Grok plan. Tell them this before they choose Browser or Grok Bot:\n\n> $BROWSER_WARNING\n>\n> $X_GUIDELINES\n\nSave their answers, for example:\n\n    $run set feed=browser bookmarks=browser posting=browser browser=aside\n\nIf you are Grok Bot and the user wants you to read X in your own browser:\n\n    $run set feed=grok-bot bookmarks=grok-bot\n\n")
     out.push("`browser` names the tool you use to control the browser: $BROWSER_NAMES. Run setup again after saving to see its steps.\n\n")
     out.push("`messages` takes browser or api. `saves=on` lets digests bookmark up to $SAVE_LIMIT matches. It needs the `read` server, so run setup again after changing it and replace the entry from step 1. Changes apply on the next call. Reconnect to refresh the tool list.\n\n")
     if configured(home)? && uses_browser(routes(home, .Read)?) {
         out.push(browser_steps(browser_setup(routes(home, .Read)?.browser, home)?))
     }
+    if configured(home)? && uses_grok(routes(home, .Read)?) { out.push(GROK_SETUP) }
     out.push("## 3. Sign in, only if a task uses API\n\nThe user creates a Native App at https://console.x.com with the callback http://127.0.0.1:4815/callback and gives you its public Client ID. They approve the sign-in themselves:\n\n    $run login CLIENT_ID --read-only\n\nLeave out --read-only if they want to post or bookmark. Add --dms for messages.\n\n")
     out.push("## 4. Save their interests\n\nAsk what they care about and write it to ${quoted(interests)}.\n\n")
     out.push("## 5. Schedule the digest\n\nHolmes has no scheduler. Ask the user when they want it, then schedule this prompt in your own scheduler. Get it with:\n\n    $run routine\n\n")
