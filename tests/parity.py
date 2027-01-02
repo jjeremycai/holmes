@@ -664,6 +664,11 @@ class Parity(unittest.TestCase):
             header = html.split("<header>")[1].split("</header>")[0]
             self.assertEqual([part.split('"')[0] for part in header.split('<a href="')[1:]],
                              ["/", "/bookmarks", "/"])
+        # One search field and one folder list serve every width.
+        self.assertEqual(page.count('type="search"'), 1)
+        self.assertEqual(page.count('id="folders"'), 1)
+        self.assertIn('role="search" aria-label="Bookmarks"', page)
+        self.assertIn('<nav class="folders" aria-label="Folders">', page)
         self.assertNotIn("@HERO@", page)
         self.assertNotIn("innerHTML", page)
         # Pictures come from X alone, and nothing else loads from outside.

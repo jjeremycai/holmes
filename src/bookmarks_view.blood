@@ -17,7 +17,7 @@ body{margin:auto;min-height:100vh;min-height:100svh;width:min(1180px,92%);backgr
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 header{display:flex;align-items:center;gap:18px;padding:22px 0;border-bottom:1px solid var(--line);line-height:1.45}
 .art{display:block;overflow:hidden;height:auto;width:min(130px,32vw)}
-nav{margin-left:auto;display:flex;gap:18px}
+header nav{margin-left:auto;display:flex;gap:18px}
 nav a{position:relative;color:var(--muted);font-size:14px;font-weight:600;text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
 nav a:hover{color:var(--ink)}
 nav a[aria-current]{color:var(--ink);border-color:var(--red)}
@@ -35,8 +35,15 @@ svg.icon{display:block;flex:none;width:16px;height:16px;fill:none;stroke:current
 .muted{color:var(--muted)}
 .error{color:#ff6f66}
 
-/* Stays in reach however far down you are. It covers the cards' 1px rings too. */
-.bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;margin:0 -4px;padding:16px 4px 12px;background:var(--bg)}
+/* Wide: folders on the left, posts on the right. Two comfortable cards need about
+   600px beside the folders, so narrower windows put everything in one column. */
+main{display:grid;grid-template-columns:208px minmax(0,1fr);column-gap:32px;align-items:start}
+.side{position:sticky;top:0;z-index:2;display:flex;flex-direction:column;gap:14px;max-height:calc(100vh - 97px);max-height:calc(100dvh - 97px);padding:16px 0}
+.tools{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:16px;margin:0 -4px;padding:16px 4px 12px;background:var(--bg)}
+.where{flex:1;display:flex;align-items:baseline;gap:10px;min-width:0;white-space:nowrap}
+.where h2{flex:0 1 auto;overflow:hidden;font-size:15px;font-weight:600;text-overflow:ellipsis}
+#summary{flex:none;color:var(--muted);font-size:13px}
+.controls{flex:none;display:flex;align-items:center;gap:8px;height:36px}
 .search{display:flex;flex:1;align-items:center;gap:10px;min-width:0;height:36px;padding:0 12px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--edge)}
 .search:focus-within{outline:2px solid var(--red)}
 .search svg{color:var(--muted)}
@@ -70,15 +77,43 @@ svg.icon{display:block;flex:none;width:16px;height:16px;fill:none;stroke:current
 .button:hover:not(:disabled){opacity:.86}
 .quiet{background:var(--soft);color:var(--ink)}
 
-/* Folders scroll sideways in one line, however many there are. */
-.shelf{display:flex;align-items:center;gap:6px;margin-bottom:16px;min-height:32px}
-.chips{display:flex;gap:6px;min-width:0;margin:-3px;padding:3px;overflow-x:auto;scrollbar-width:none}
-.chip{flex:none;max-width:220px;height:30px;padding:0 12px;border-radius:999px;color:var(--muted);font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--edge);transition:background-color .1s var(--ease),color .1s var(--ease)}
+/* One list of folders: rows at the side, or chips in one line that scrolls sideways. */
+.folders{display:flex;flex-direction:column;min-height:0}
+#folders{min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff2b transparent;list-style:none}
+.chip{display:inline-flex;flex:none;align-items:center;gap:6px;max-width:220px;height:30px;padding:0 12px;border-radius:999px;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--edge);transition:background-color .1s var(--ease),color .1s var(--ease)}
+.chip span{overflow:hidden;text-overflow:ellipsis}
+.chip i{flex:none;font-style:normal;font-weight:400;font-variant-numeric:tabular-nums;opacity:.65}
 .chip:hover{color:var(--ink);background:var(--soft)}
-.chip[aria-pressed=true]{background:var(--ink);color:#000;box-shadow:none}
-.chip i{margin-left:6px;font-style:normal;font-weight:400;opacity:.65}
-#summary{margin-left:auto;padding-left:12px;color:var(--muted);font-size:13px;white-space:nowrap}
-
+.chip[aria-pressed=true],.chip[aria-current]{background:var(--ink);color:#000;box-shadow:none}
+.new{gap:8px}
+@media(min-width:910px){
+ .narrow{display:none}
+ #folders .chip,.new{position:relative;display:flex;width:100%;max-width:none;height:34px;padding:0 12px;border-radius:8px;font-size:14px;font-weight:400;text-align:left;box-shadow:none}
+ #folders .chip span{flex:1}
+ #folders .chip i{opacity:.8;font-size:13px}
+ #folders .chip:focus-visible{outline-offset:-2px}
+ #folders .chip[aria-current]{background:var(--soft);color:var(--ink);font-weight:500}
+ #folders .chip[aria-current]:before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--red)}
+ #folders.below{mask-image:linear-gradient(#000 calc(100% - 40px),#0003)}
+ .new{justify-content:flex-start;color:var(--muted)}
+ .new:hover{color:var(--ink)}
+ .new svg{width:14px;height:14px;margin-left:-1px}
+ .folders .pop{flex:none;margin-top:4px}
+}
+@media(max-width:909.98px){
+ main{display:flex;flex-wrap:wrap;gap:0;align-content:flex-start}
+ .side,.right,.tools{display:contents}
+ .find,.controls{position:sticky;top:0;z-index:3;height:auto;padding:16px 0 12px;background:var(--bg)}
+ .find{order:1;flex:1 1 0;min-width:0;margin-left:-4px;padding-left:4px}
+ .controls{order:2;min-height:64px;margin-right:-4px;padding-right:4px;padding-left:8px}
+ .folders{order:3;flex:0 0 100%;flex-direction:row;align-items:center;gap:6px;min-width:0;min-height:32px}
+ #folders{display:flex;gap:6px;min-width:0;margin:-3px;padding:3px;overflow:auto hidden;scrollbar-width:none}
+ #folders li{flex:none}
+ .new span,.where h2{display:none}
+ .new{padding:0}
+ .where{order:4;flex:0 0 100%;margin:8px 0 12px}
+ .content{order:5;flex:0 0 100%;min-width:0}
+}
 #posts{list-style:none;position:relative}
 .byline{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;line-height:24px;white-space:nowrap}
 .byline>*{flex:none}
@@ -118,6 +153,7 @@ svg.icon{display:block;flex:none;width:16px;height:16px;fill:none;stroke:current
 
 .index:not(:empty){border-top:1px solid var(--edge)}
 .index .card{display:grid;grid-template-columns:200px minmax(0,1fr) 48px 92px 32px;gap:16px;align-items:center;height:56px;padding:0 4px 0 8px;border-bottom:1px solid var(--edge)}
+@media(min-width:910px) and (max-width:1160px){.index .card{grid-template-columns:150px minmax(0,1fr) 48px 86px 32px;gap:12px}}
 .index .card:hover{background:#ffffff0a}
 .index .open:after{border-radius:0}
 .index .card:has(.open:focus-visible){outline-offset:-2px}
@@ -134,6 +170,8 @@ svg.icon{display:block;flex:none;width:16px;height:16px;fill:none;stroke:current
 .empty .buttons{margin-top:20px}
 #more{display:flex;margin:32px auto 0}
 main{min-height:80vh;padding-bottom:80px}
+/* Nothing to add to until the folders are here, and then it is in its place. */
+.waiting .folders .pop{display:none}
 
 /* What just happened, clear of the cards so nothing moves. */
 #status{position:fixed;z-index:5;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;width:max-content;max-width:min(560px,92vw);padding:10px 16px;border-radius:14px;background:var(--raised);box-shadow:0 0 0 1px var(--strong),0 16px 40px #000a;font-size:14px}
@@ -173,14 +211,16 @@ details .full{margin-top:10px}
 #mail pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto;background:var(--soft);border-radius:10px;padding:14px;font:13px/1.55 ui-monospace,Menlo,monospace}
 .phone{display:none}
 
+@media(min-width:720.02px) and (max-width:909.98px){
+ .find{flex-basis:55%}.folders{flex:1 1 50%}.where{flex:none;margin:0 0 0 16px}.content{margin-top:16px}
+}
 @media(max-width:720px){
  header{padding:16px 0}
- .bar{gap:6px;padding:12px 4px}
- .bar>.segmented,.columns{display:none}.phone{display:flex}
+ .find,.controls{padding-top:12px}.controls{gap:6px;padding-left:6px}
+ .controls>.segmented,.columns{display:none}.phone{display:flex}
  .search{height:40px}.search input{font-size:16px}
  .ghost{height:40px;min-width:40px}
- .shelf{flex-wrap:wrap}.chips{flex:1}.chip{height:34px}
- #summary{flex-basis:100%;margin:2px 0 0;padding:0}
+ .folders{min-height:40px}#folders .chip{height:34px}
  .pick{height:34px;font-size:16px}.item{padding:11px 10px}.field,.filing .field{height:38px;font-size:16px}
  .segmented button{height:32px;padding:0 14px}
  .index .card{grid-template-columns:24px minmax(0,1fr) 48px;grid-template-rows:auto auto;gap:0 10px;align-content:center;height:68px;padding:0}
@@ -200,17 +240,27 @@ details .full{margin-top:10px}
 </svg></a></div>
 <nav aria-label="Holmes"><a href="/bookmarks" aria-current="page">Bookmarks</a><a href="/">Settings</a></nav>
 </header>
-<main>
+<main class="waiting">
 <h1 class="unseen">Bookmarks</h1>
-<div class="bar">
-<label class="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.75 10.8a7.05 7.05 0 1 1 14.1 0a7.05 7.05 0 1 1-14.1 0ZM20.6 20.6L15.8 15.8"/></svg>
-<input id="query" type="search" aria-label="Search bookmarks" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Search" aria-keyshortcuts="/"></label>
+<div class="side">
+<div class="find" role="search" aria-label="Bookmarks"><label class="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.75 10.8a7.05 7.05 0 1 1 14.1 0a7.05 7.05 0 1 1-14.1 0ZM20.6 20.6L15.8 15.8"/></svg>
+<input id="query" type="search" aria-label="Search bookmarks" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Search" aria-keyshortcuts="/"></label></div>
+<nav class="folders" aria-label="Folders">
+<ul id="folders" role="list"></ul>
+<div class="pop"><button class="ghost new" id="addFolder" title="New folder" aria-label="New folder" aria-haspopup="true" aria-expanded="false" aria-controls="folderSheet"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New folder</span></button>
+<div class="sheet left" id="folderSheet" hidden><form id="newFolder"><input class="field" id="folderName" aria-label="Folder name" maxlength="60" autocomplete="off" placeholder="Folder name" required><button class="button">Create folder</button></form><p class="note">Folders stay in Holmes. They don’t change your folders on X.</p></div></div>
+</nav>
+</div>
+<div class="right">
+<div class="tools">
+<div class="where"><h2 id="place">All bookmarks</h2><p id="summary" aria-live="polite">Loading…</p></div>
+<div class="controls">
 <div class="segmented" role="group" aria-label="Layout"><button data-layout="grid">Grid</button><button data-layout="index">Index</button></div>
 <div class="pop"><button class="ghost" id="filter" aria-haspopup="true" aria-expanded="false" aria-controls="filterSheet"><span id="filterName">Filter</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.74 8.92L12 16.18L19.26 8.92"/></svg></button>
 <div class="sheet" id="filterSheet" role="group" aria-label="Filter" hidden>
 <label class="row">Order <select class="pick" id="sort"><option value="">Best match</option><option value="added">Newest saved</option><option value="added-old">Oldest saved</option><option value="posted">Newest posts</option><option value="posted-old">Oldest posts</option></select></label>
-<label class="row">Folder <select class="pick" id="folder"></select></label>
-<label class="row columns" id="columnRow">Columns <select class="pick" id="columns"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+<label class="row narrow">Folder <select class="pick" id="folder"></select></label>
+<label class="row columns" id="columnRow">Columns <select class="pick" id="columns"><option value="">Automatic</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
 <div class="row phone">Layout <div class="segmented" role="group" aria-label="Layout"><button data-layout="grid">Grid</button><button data-layout="index">Index</button></div></div>
 <label class="row">Only with pictures <input type="checkbox" class="tick" id="pictures"></label>
 </div></div>
@@ -227,15 +277,13 @@ details .full{margin-top:10px}
 <div class="sure" id="sure" hidden><p id="sureText"></p><div class="buttons"><button class="button" id="yesDelete">Delete folder</button><button class="button quiet" id="noDelete">Keep it</button></div></div>
 </div></div>
 </div>
-<div class="shelf">
-<div class="chips" id="folders" role="group" aria-label="Folders"></div>
-<div class="pop"><button class="ghost square" id="addFolder" title="New folder" aria-label="New folder" aria-haspopup="true" aria-expanded="false" aria-controls="folderSheet"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-<div class="sheet left" id="folderSheet" hidden><form id="newFolder"><input class="field" id="folderName" aria-label="Folder name" maxlength="60" autocomplete="off" placeholder="Folder name" required><button class="button">Create folder</button></form><p class="note">Folders stay in Holmes. They don’t change your folders on X.</p></div></div>
-<p id="summary" aria-live="polite">Loading…</p>
 </div>
+<div class="content">
 <ul id="posts" role="list" aria-label="Bookmarks"></ul>
 <div class="empty" id="empty" hidden><h2></h2><p></p><div class="buttons"><button class="button" id="firstCheck">Check X</button><button class="button quiet" id="firstImport">Import a file</button><button class="button quiet" id="clear">Clear search and filters</button></div></div>
 <button class="button quiet" id="more" hidden>Show more</button>
+</div>
+</div>
 </main>
 <div id="status" role="status"></div>
 <dialog id="post" aria-labelledby="postName"><div class="stack">
@@ -348,7 +396,8 @@ function opens(button,sheet,ready=()=>{}) {
     ready()
     const box=sheet.getBoundingClientRect(), room=document.documentElement.clientWidth-10
     const shift=box.right>room?room-box.right:box.left<10?10-box.left:0
-    if (shift) sheet.style.translate=shift+'px'
+    const lift=box.bottom>innerHeight-10&&box.top>box.height+40?-box.height-button.offsetHeight-8:0
+    if (shift||lift) sheet.style.translate=shift+'px '+lift+'px'
   }
 }
 document.addEventListener('pointerdown',e=>{if (opened&&!opened[1].contains(e.target)&&!opened[0].contains(e.target)) shut()})
@@ -436,11 +485,13 @@ function card(item) {
   return box
 }
 const grid = () => wall.classList.contains('grid')
-const phone = matchMedia('(max-width:720px)'), narrow = matchMedia('(max-width:900px)')
+const phone = matchMedia('(max-width:720px)'), wide = matchMedia('(min-width:910px)')
 let depths=[]
 /** Put each card under the shortest column. Heights are known before pictures load. */
 function spread(cards) {
-  const n=phone.matches||!grid()?1:narrow.matches?Math.min(2,el('#columns').value):Number(el('#columns').value)
+  // As many as fit at the console's width, or the number chosen while each still has room.
+  const fit=least=>Math.max(1,Math.floor((wall.clientWidth+16)/(least+16))), chosen=Number(el('#columns').value)
+  const n=phone.matches||!grid()?1:chosen?Math.min(chosen,fit(220)):Math.min(4,fit(280))
   wall.classList.toggle('wall',n>1)
   if (n===1) {
     wall.style.height=''
@@ -458,10 +509,10 @@ function spread(cards) {
   })
   wall.style.height=Math.max(0,...depths.map(d=>d-16))+'px'
 }
-let wide=0
+let across=0
 new ResizeObserver(([entry])=>{
   const now=entry.contentRect.width
-  if (now!==wide) {wide=now;spread()}
+  if (now!==across) {across=now;spread()}
 }).observe(wall)
 function drawCards(items,keep) {
   if (!keep) wall.replaceChildren()
@@ -478,32 +529,61 @@ function placeholders() {
 function choose(folder,unfiled) {
   view.folder=folder
   view.unfiled=unfiled
+  scrollUp()
   return load()
 }
-function chip(label,n,on,pick) {
-  const node=make(el('#folders'),'button',label,'chip')
+function folderRow(label,n,on,pick) {
+  const node=make(make(el('#folders'),'li'),'button','','chip')
+  make(node,'span',label)
   make(node,'i',n.toLocaleString('en-US'))
-  node.setAttribute('aria-pressed',on)
+  node.title=label
+  if (on) node.setAttribute('aria-current',true)
   node.onclick=async()=>{
     await pick()
-    // The chips were drawn again, so keep the keyboard where it was.
-    el('#folders .chip[aria-pressed=true]')?.focus({preventScroll:true})
+    // The list was drawn again, so keep the keyboard where it was.
+    el('#folders [aria-current]')?.focus({preventScroll:true})
   }
 }
+let marked=''
 function drawFolders() {
-  const row=el('#folders'), at=row.scrollLeft, list=el('#folder')
-  row.replaceChildren()
+  const box=el('#folders'), {scrollLeft,scrollTop}=box, list=el('#folder')
+  box.replaceChildren()
   list.replaceChildren(new Option('All folders',''),new Option('Unfiled','unfiled'),...page.folders.map(f=>new Option(f.name,'folder:'+f.name)))
   list.value=view.unfiled?'unfiled':view.folder?'folder:'+view.folder:''
-  chip('All',page.total,!view.folder&&!view.unfiled,()=>choose(null,false))
-  if (page.folders.length) chip('Unfiled',page.unfiled,view.unfiled,()=>choose(null,true))
-  for (const {name,count:n} of page.folders) chip(name,n,view.folder===name,()=>choose(name,false))
-  row.scrollLeft=at
-  const on=row.querySelector('[aria-pressed=true]')
-  if (on&&(on.offsetLeft<row.scrollLeft||on.offsetLeft+on.offsetWidth>row.scrollLeft+row.clientWidth)) row.scrollLeft=on.offsetLeft-20
+  folderRow('All',page.total,!view.folder&&!view.unfiled,()=>choose(null,false))
+  folderRow('Unfiled',page.unfiled,view.unfiled,()=>choose(null,true))
+  for (const {name,count:n} of page.folders) folderRow(name,n,view.folder===name,()=>choose(name,false))
+  box.scrollTo(scrollLeft,scrollTop)
+  if (marked!==list.value) {marked=list.value;showMarked()}
+  el('main').classList.remove('waiting')
+  fade()
 }
+/** Show that a long list goes on below. */
+const fade=()=>{const box=el('#folders');box.classList.toggle('below',box.scrollTop+box.clientHeight<box.scrollHeight-2)}
+el('#folders').addEventListener('scroll',fade,{passive:true})
+new ResizeObserver(fade).observe(el('#folders'))
+/** Scroll the folder list alone until the chosen one shows. */
+function showMarked() {
+  const box=el('#folders'), on=box.querySelector('[aria-current]')
+  if (!on) return
+  const a=box.getBoundingClientRect(), b=on.getBoundingClientRect()
+  if (b.left<a.left||b.right>a.right) box.scrollLeft+=b.left-a.left-20
+  if (b.top<a.top||b.bottom>a.bottom) box.scrollTop+=b.top-a.top-34
+}
+/** Keep the order of the tab key the same as the order on screen. The search field never moves. */
+function arrange() {
+  const nav=el('.folders'), had=nav.contains(document.activeElement)&&document.activeElement
+  shut()
+  if (wide.matches) el('.side').append(nav)
+  else el('.content').before(nav)
+  if (had) had.focus({preventScroll:true})
+  showMarked()
+}
+wide.addEventListener('change',arrange)
 function drawPage() {
   drawFolders()
+  const place=view.folder??(view.unfiled?'Unfiled':'All bookmarks')
+  el('#place').textContent=el('#place').title=place
   const filtered=view.query||view.folder||view.unfiled||view.pictures
   el('#summary').textContent=view.query?page.matches.toLocaleString('en-US')+(page.matches===1?' match':' matches')
     :filtered?page.matches.toLocaleString('en-US')+' of '+page.total.toLocaleString('en-US')
@@ -512,7 +592,7 @@ function drawPage() {
   const api=routes?.routes.bookmarks==='api', ready=api&&routes.signedIn
   const cost=page.checked?'X bills each bookmark, author and picture it sends.':'Reads your newest 100. X bills up to about $1.10, plus half a cent per picture.'
   const [title,text]=!page.total?['No bookmarks yet.',ready?cost+' Or import them from a JSON file.':'Import them from a JSON file, or connect X in Settings.']
-    :view.query?['Nothing matches “'+view.query+'”. Try other words.','Every word has to match the start of a word in the post, its author or its folders.']
+    :view.query?['Nothing '+(view.folder?'in “'+view.folder+'” ':view.unfiled?'unfiled ':'')+'matches “'+view.query+'”.','Every word has to match the start of a word in the post, its author or its folders.']
     :view.pictures?['None of these has a picture.','']
     :view.unfiled?['Every bookmark is in a folder.','']
     :['Nothing in “'+view.folder+'” yet.','Open a bookmark to file it here.']
@@ -587,7 +667,8 @@ el('#query').oninput=()=>{
 }
 /** A new search starts from its first result. */
 function scrollUp() {
-  const top=el('.shelf').getBoundingClientRect().top+scrollY-el('.bar').offsetHeight
+  const first=wide.matches?el('.content'):el('.folders')
+  const top=first.getBoundingClientRect().top+scrollY-el(wide.matches?'.tools':'.controls').offsetHeight
   if (scrollY>top) scrollTo(0,top)
 }
 opens(el('#filter'),el('#filterSheet'))
@@ -621,7 +702,7 @@ function sure(asking) {
   el('#choices').hidden=asking
 }
 opens(el('#actions'),el('#actionSheet'),()=>sure(false))
-opens(el('#addFolder'),el('#folderSheet'),()=>{el('#folderName').value='';el('#folderName').focus()})
+opens(el('#addFolder'),el('#folderSheet'),()=>{el('#folderName').value='';el('#folderName').focus({preventScroll:true})})
 el('#newFolder').onsubmit=e=>{
   e.preventDefault()
   const name=el('#folderName').value
@@ -635,7 +716,7 @@ el('#newFolder').onsubmit=e=>{
 el('#deleteFolder').onclick=()=>{
   el('#sureText').textContent='Delete “'+view.folder+'”? Its bookmarks stay here.'
   sure(true)
-  el('#noDelete').focus()
+  el('#noDelete').focus({preventScroll:true})
 }
 el('#noDelete').onclick=()=>{sure(false);el('#deleteFolder').focus()}
 el('#yesDelete').onclick=()=>{
@@ -788,7 +869,7 @@ dialog.onclose=async()=>{
     while (shown.length<at&&shown.length<page.matches) await load(true)
   }
   const box=[...wall.children].find(c=>c.dataset.id===id)
-  ;(box?.querySelector('.open')??el('#folders .chip[aria-pressed=true]')??el('#query')).focus({preventScroll:true})
+  ;(box?.querySelector('.open')??el('#folders [aria-current]')??el('#query')).focus({preventScroll:true})
 }
 for (const box of all('dialog')) {
   box.querySelector('.close').onclick=()=>box.close()
@@ -891,7 +972,8 @@ el('#sendMail').onclick=async()=>{
   } finally {button.disabled=false}
 }
 
-el('#columns').value=['2','3','4'].includes(recall('columns'))?recall('columns'):'3'
+el('#columns').value=['2','3','4'].includes(recall('columns'))?recall('columns'):''
+arrange()
 layout(recall('layout')==='index'?'index':'grid')
 sortChoice()
 placeholders()
