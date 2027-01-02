@@ -4,16 +4,16 @@
 
 Use X through your agents. You get a digest instead of a feed, and you post without seeing how it did.
 
-![The Holmes Bookmarks page in a dark theme. Search and folders with counts are on the left. A three-column grid of saved posts shows pictures of pottery, a harbour, mountains and a poster.](assets/bookmarks.webp)
-
-<sub>The Bookmarks page, with invented people, posts and pictures.</sub>
-
 - **Digest.** An agent reads your home timeline and mentions through the X API or your browser, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
 - **Post.** You tell an agent what to post. The API publishes your approved words and returns the link. In a browser, you review the draft and send it yourself.
 - **Bookmark.** Ask any agent to save a post, and it lands in your X bookmarks. You can also let each digest bookmark a few posts that match your interests. That's off until you turn it on.
 - **Search what you saved.** The Bookmarks page keeps a copy of your bookmarks on your computer. Search as you type, [sort them into folders](#6-search-your-bookmarks) and email yourself the new ones.
 - **Message.** Ask an agent to read your DMs, or send one with the exact words and recipient you approve. X is moving DMs to encrypted X Chat, which Holmes can only reach through your browser.
 - **Notifications.** The browser covers the whole tab. The API only has mentions, and Holmes says so.
+
+![The Holmes Bookmarks page in a dark theme. Search and folders with counts are on the left. A three-column grid of saved posts shows pictures of pottery, a harbour, mountains and a poster.](assets/bookmarks.webp)
+
+<sub>The Bookmarks page, with invented people, posts and pictures.</sub>
 
 ![The Holmes settings page, with Grok Bot, browser or API for the feed and bookmarks, and browser or API for posting and direct messages](assets/settings.webp)
 
