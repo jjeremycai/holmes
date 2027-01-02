@@ -204,7 +204,7 @@ For chat replies, register the webhook URLs with each provider and start the loc
 
 ### 6. Search your bookmarks
 
-Open **Bookmarks** at the top of the control panel. It needs Bun and both dependency sets, like the rest of the panel.
+Open **Bookmarks** in the control panel, or select the Holmes wordmark. **Settings** is at the bottom of the sidebar, or at the top right on a narrow window or phone. The page needs Bun and both dependency sets, like the rest of the panel.
 
 - **Add bookmarks.** Choose **Check X** or **Import a file**. Once you have some, both are in the **⋯** menu. The file is a JSON list of bookmarks. A file needs an `id` or `tweetId` for each one, and can include `url`, `text`, `authorName`, `authorHandle`, `authorAvatar`, `postedAt`, `archivedAt`, `images`, `folders`, `originalText` and X's `entities.urls`. Each image takes a `url`, `type`, `description`, `width` and `height`. Only pictures on `pbs.twimg.com` are shown. Importing the same file twice adds nothing.
 - **Search.** Every word has to match the start of a word in the post, its author or its folders. Accents don't matter. Chinese, Japanese and Thai match anywhere in the text. You can also paste a post's link. Press `/` to jump to the search box.

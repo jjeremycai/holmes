@@ -11,28 +11,19 @@ priv const PAGE: str = r##"<!doctype html>
 :root{color-scheme:dark;--bg:#000;--ink:#fafafa;--muted:#b1b1b1;--red:#fc0200;--line:#303030}
 *{box-sizing:border-box}
 html{scrollbar-gutter:stable}
-body{margin:auto;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 footer,.task,.pair,.notice{display:flex;align-items:center}
 footer{justify-content:space-between;gap:14px}
-header,main{width:min(720px,92%);margin:0 auto}
-header{display:flex;align-items:center;gap:18px;padding:22px 0;border-bottom:1px solid var(--line)}
 /* Two windows onto the same 2172 x 724 artwork. The fingers reach between the H's serifs, so each is clipped. */
 .art{display:block;overflow:hidden;height:auto;stroke:none}
-.wordmark{width:min(130px,32vw)}
-.hand{width:min(106px,38vw);margin:auto auto 0}
+.hand{width:106px;margin:auto auto 0}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-nav{margin-left:auto;display:flex;gap:18px}
-nav a{position:relative;color:var(--muted);font-size:14px;font-weight:600;text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
-nav a:hover{color:var(--ink)}
-nav a[aria-current]{color:var(--ink);border-color:var(--red)}
-/* A larger area to tap than the underlined word. */
-nav a:before{content:"";position:absolute;inset:-6px -9px}
-.brand a{display:block}
-.brand a:focus-visible,nav a:focus-visible{outline:2px solid #fff;outline-offset:4px}
+/* One column, in the middle of the space beside the sidebar. */
+main{display:flex;flex-direction:column;width:min(720px,100% - 48px);min-height:100vh;min-height:100svh;margin:0 auto;padding-top:10px}
 h1{margin:0}
 section{padding:24px 0;scroll-margin-top:8px}
 section+section{border-top:1px solid var(--line)}
-#connections{scroll-margin-top:120px;padding-top:0}
+#connections{padding-top:0}
 #connections fieldset{margin-top:0}
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 h2{margin:0;font-size:21px;font-weight:600;line-height:1.3;letter-spacing:-.025em}
@@ -146,18 +137,20 @@ button:disabled{cursor:default;opacity:.6}
  footer{flex-wrap:wrap;gap:8px}output{order:3;width:100%;text-align:right}
  button{font-size:14px;padding:12px}.notice{padding:13px 10px}
 }
-@media(max-width:720px){header{padding:16px 0}}
+@FRAME@
+/* Bookmarks sits where its search would be, and Settings stays at the bottom. */
+.page{color:var(--ink)}
+@media(min-width:900px){.pages{flex:1;margin:0}}
+@media(max-width:899.98px){body{width:min(720px,92%)}main{flex:0 0 100%;min-height:calc(100svh - 61px)}}
 </style>
 </head>
 <body>
-<header>
-<h1 class="brand"><a href="/"><svg class="art wordmark" viewBox="647 69 1470 585" role="img" aria-label="Holmes">
-  <clipPath id="letters"><path d="M640 60H2125V660H640V500H680V110H640z"/></clipPath>
-  <g clip-path="url(#letters)"><image id="artwork" href="@HERO@" width="2172" height="724"/></g>
-</svg></a></h1>
-<nav aria-label="Holmes"><a href="/bookmarks">Bookmarks</a><a href="/" aria-current="page">Settings</a></nav>
+<header class="side">
+<a class="brand" href="/bookmarks" aria-label="Holmes bookmarks">@MARK@</a>
+<nav class="pages" aria-label="Holmes"><a class="page" href="/bookmarks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v17l-7-5z"/></svg>Bookmarks</a><a class="page" href="/" aria-current="page">@SETTINGS@Settings</a></nav>
 </header>
 <main>
+<h1 class="unseen">Settings</h1>
 <section id="connections">
 <h2 class="unseen">How Holmes uses X</h2>
 <form aria-label="How Holmes uses X">
@@ -343,11 +336,11 @@ button:disabled{cursor:default;opacity:.6}
 <p>Every Bot on your account shares that computer. Connect X there with read access only, and keep <code>post</code> and <code>dms</code> off it.</p>
 </details>
 </section>
-</main>
 <svg class="art hand" viewBox="23 14 662 710" aria-hidden="true">
   <clipPath id="fingers"><path d="M0 0H640V110H680V500H640V724H0z"/></clipPath>
   <use href="#artwork" clip-path="url(#fingers)"/>
 </svg>
+</main>
 <script>
 const el = selector => document.querySelector(selector)
 const form = el('#connections form'), fields = form.querySelector('fieldset'), statusText = form.querySelector('output')

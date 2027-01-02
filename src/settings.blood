@@ -91,10 +91,10 @@ priv fn handle_settings(fd: std.os.Fd, home: str, host: str, head: str, initial:
     }
     if request_line[0] == "GET" && path == "/" {
         return respond(fd, "200 OK", "text/html",
-            PAGE.replace("@WARNING@", BROWSER_WARNING).replace("@GUIDELINES@", X_GUIDELINES).replace("@GROKBOT@", GROK_BOT_REQUEST).replace("@HERO@", HERO))
+            framed(PAGE).replace("@WARNING@", BROWSER_WARNING).replace("@GUIDELINES@", X_GUIDELINES).replace("@GROKBOT@", GROK_BOT_REQUEST))
     }
     if request_line[0] == "GET" && path == "/bookmarks" {
-        return respond(fd, "200 OK", "text/html", BOOKMARKS_PAGE.replace("@HERO@", HERO))
+        return respond(fd, "200 OK", "text/html", framed(BOOKMARKS_PAGE))
     }
     if request_line[0] == "GET" && path == "/browsers" {
         return respond(fd, "200 OK", "application/json", browser_list(home)?)

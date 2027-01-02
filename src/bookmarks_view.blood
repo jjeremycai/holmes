@@ -9,20 +9,12 @@ priv const BOOKMARKS_PAGE: str = r##"<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bookmarks · Holmes</title>
 <style>
-:root{color-scheme:dark;--bg:#000;--ink:#fafafa;--muted:#a8a8a8;--red:#fc0200;--line:#303030;--card:#141414;--raised:#1b1b1b;--soft:#ffffff12;--edge:#ffffff17;--strong:#ffffff2b;--ease:cubic-bezier(.22,1,.36,1)}
+:root{color-scheme:dark;--bg:#000;--ink:#fafafa;--muted:#a8a8a8;--red:#fc0200;--card:#141414;--raised:#1b1b1b;--strong:#ffffff2b;--ease:cubic-bezier(.22,1,.36,1)}
 *{box-sizing:border-box}
 html{scrollbar-gutter:stable}
-body{margin:auto;min-height:100vh;min-height:100svh;width:min(1180px,92%);background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}
 .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-header{display:flex;align-items:center;gap:18px;padding:22px 0;border-bottom:1px solid var(--line);line-height:1.45}
-.art{display:block;overflow:hidden;height:auto;width:min(130px,32vw)}
-header nav{margin-left:auto;display:flex;gap:18px}
-nav a{position:relative;color:var(--muted);font-size:14px;font-weight:600;text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
-nav a:hover{color:var(--ink)}
-nav a[aria-current]{color:var(--ink);border-color:var(--red)}
-/* A larger area to tap than the underlined word. */
-nav a:before{content:"";position:absolute;inset:-6px -9px}
 h1,h2,p,ul{margin:0;padding:0}
 button,select,input{font:inherit;color:inherit}
 button,select,a,label{touch-action:manipulation}
@@ -30,16 +22,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 button:disabled{cursor:default;opacity:.45}
 svg.icon{display:block;flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
-.brand a{display:block}
-.brand a:focus-visible,nav a:focus-visible{outline:2px solid #fff;outline-offset:4px}
 .muted{color:var(--muted)}
 .error{color:#ff6f66}
 
-/* Wide: folders on the left, posts on the right. Two comfortable cards need about
-   600px beside the folders, so narrower windows put everything in one column. */
-main{display:grid;grid-template-columns:208px minmax(0,1fr);column-gap:32px;align-items:start}
-.side{position:sticky;top:0;z-index:2;display:flex;flex-direction:column;gap:14px;max-height:calc(100vh - 97px);max-height:calc(100dvh - 97px);padding:16px 0}
-.tools{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:16px;margin:0 -4px;padding:16px 4px 12px;background:var(--bg)}
+@FRAME@
+.tools{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:16px;margin:0 -4px;padding:20px 4px 16px;background:var(--bg)}
 .where{flex:1;display:flex;align-items:baseline;gap:10px;min-width:0;white-space:nowrap}
 .where h2{flex:0 1 auto;overflow:hidden;font-size:15px;font-weight:600;text-overflow:ellipsis}
 #summary{flex:none;color:var(--muted);font-size:13px}
@@ -86,7 +73,9 @@ main{display:grid;grid-template-columns:208px minmax(0,1fr);column-gap:32px;alig
 .chip:hover{color:var(--ink);background:var(--soft)}
 .chip[aria-pressed=true],.chip[aria-current]{background:var(--ink);color:#000;box-shadow:none}
 .new{gap:8px}
-@media(min-width:910px){
+@media(min-width:900px){
+ main{padding:0 24px}
+ #status{left:calc(50% + 120px)}
  .narrow{display:none}
  #folders .chip,.new{position:relative;display:flex;width:100%;max-width:none;height:34px;padding:0 12px;border-radius:8px;font-size:14px;font-weight:400;text-align:left;box-shadow:none}
  #folders .chip span{flex:1}
@@ -100,11 +89,10 @@ main{display:grid;grid-template-columns:208px minmax(0,1fr);column-gap:32px;alig
  .new svg{width:14px;height:14px;margin-left:-1px}
  .folders .pop{flex:none;margin-top:4px}
 }
-@media(max-width:909.98px){
- main{display:flex;flex-wrap:wrap;gap:0;align-content:flex-start}
- .side,.right,.tools{display:contents}
+@media(max-width:899.98px){
+ main,.tools{display:contents}
  .find,.controls{position:sticky;top:0;z-index:3;height:auto;padding:16px 0 12px;background:var(--bg)}
- .find{order:1;flex:1 1 0;min-width:0;margin-left:-4px;padding-left:4px}
+ .find{order:1;flex:1 1 40%;min-width:0;margin-left:-4px;padding-left:4px}
  .controls{order:2;min-height:64px;margin-right:-4px;padding-right:4px;padding-left:8px}
  .folders{order:3;flex:0 0 100%;flex-direction:row;align-items:center;gap:6px;min-width:0;min-height:32px}
  #folders{display:flex;gap:6px;min-width:0;margin:-3px;padding:3px;overflow:auto hidden;scrollbar-width:none}
@@ -153,7 +141,7 @@ main{display:grid;grid-template-columns:208px minmax(0,1fr);column-gap:32px;alig
 
 .index:not(:empty){border-top:1px solid var(--edge)}
 .index .card{display:grid;grid-template-columns:200px minmax(0,1fr) 48px 92px 32px;gap:16px;align-items:center;height:56px;padding:0 4px 0 8px;border-bottom:1px solid var(--edge)}
-@media(min-width:910px) and (max-width:1160px){.index .card{grid-template-columns:150px minmax(0,1fr) 48px 86px 32px;gap:12px}}
+@media(min-width:900px) and (max-width:1160px){.index .card{grid-template-columns:150px minmax(0,1fr) 48px 86px 32px;gap:12px}}
 .index .card:hover{background:#ffffff0a}
 .index .open:after{border-radius:0}
 .index .card:has(.open:focus-visible){outline-offset:-2px}
@@ -169,7 +157,7 @@ main{display:grid;grid-template-columns:208px minmax(0,1fr);column-gap:32px;alig
 .empty p{margin-top:8px;color:var(--muted)}
 .empty .buttons{margin-top:20px}
 #more{display:flex;margin:32px auto 0}
-main{min-height:80vh;padding-bottom:80px}
+.content{min-height:70vh;padding-bottom:80px}
 /* Nothing to add to until the folders are here, and then it is in its place. */
 .waiting .folders .pop{display:none}
 
@@ -211,11 +199,10 @@ details .full{margin-top:10px}
 #mail pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto;background:var(--soft);border-radius:10px;padding:14px;font:13px/1.55 ui-monospace,Menlo,monospace}
 .phone{display:none}
 
-@media(min-width:720.02px) and (max-width:909.98px){
+@media(min-width:720.02px) and (max-width:899.98px){
  .find{flex-basis:55%}.folders{flex:1 1 50%}.where{flex:none;margin:0 0 0 16px}.content{margin-top:16px}
 }
 @media(max-width:720px){
- header{padding:16px 0}
  .find,.controls{padding-top:12px}.controls{gap:6px;padding-left:6px}
  .controls>.segmented,.columns{display:none}.phone{display:flex}
  .search{height:40px}.search input{font-size:16px}
@@ -232,17 +219,9 @@ details .full{margin-top:10px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
-<body>
-<header>
-<div class="brand"><a href="/"><svg class="art" viewBox="647 69 1470 585" role="img" aria-label="Holmes">
-  <clipPath id="letters"><path d="M640 60H2125V660H640V500H680V110H640z"/></clipPath>
-  <g clip-path="url(#letters)"><image href="@HERO@" width="2172" height="724"/></g>
-</svg></a></div>
-<nav aria-label="Holmes"><a href="/bookmarks" aria-current="page">Bookmarks</a><a href="/">Settings</a></nav>
-</header>
-<main class="waiting">
-<h1 class="unseen">Bookmarks</h1>
-<div class="side">
+<body class="waiting">
+<header class="side">
+<a class="brand" href="/bookmarks" aria-current="page" aria-label="Holmes bookmarks">@MARK@</a>
 <div class="find" role="search" aria-label="Bookmarks"><label class="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.75 10.8a7.05 7.05 0 1 1 14.1 0a7.05 7.05 0 1 1-14.1 0ZM20.6 20.6L15.8 15.8"/></svg>
 <input id="query" type="search" aria-label="Search bookmarks" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Search" aria-keyshortcuts="/"></label></div>
 <nav class="folders" aria-label="Folders">
@@ -250,8 +229,10 @@ details .full{margin-top:10px}
 <div class="pop"><button class="ghost new" id="addFolder" title="New folder" aria-label="New folder" aria-haspopup="true" aria-expanded="false" aria-controls="folderSheet"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New folder</span></button>
 <div class="sheet left" id="folderSheet" hidden><form id="newFolder"><input class="field" id="folderName" aria-label="Folder name" maxlength="60" autocomplete="off" placeholder="Folder name" required><button class="button">Create folder</button></form><p class="note">Folders stay in Holmes. They don’t change your folders on X.</p></div></div>
 </nav>
-</div>
-<div class="right">
+<nav class="pages" aria-label="Holmes"><a class="page" href="/">@SETTINGS@Settings</a></nav>
+</header>
+<main>
+<h1 class="unseen">Bookmarks</h1>
 <div class="tools">
 <div class="where"><h2 id="place">All bookmarks</h2><p id="summary" aria-live="polite">Loading…</p></div>
 <div class="controls">
@@ -282,7 +263,6 @@ details .full{margin-top:10px}
 <ul id="posts" role="list" aria-label="Bookmarks"></ul>
 <div class="empty" id="empty" hidden><h2></h2><p></p><div class="buttons"><button class="button" id="firstCheck">Check X</button><button class="button quiet" id="firstImport">Import a file</button><button class="button quiet" id="clear">Clear search and filters</button></div></div>
 <button class="button quiet" id="more" hidden>Show more</button>
-</div>
 </div>
 </main>
 <div id="status" role="status"></div>
@@ -485,13 +465,13 @@ function card(item) {
   return box
 }
 const grid = () => wall.classList.contains('grid')
-const phone = matchMedia('(max-width:720px)'), wide = matchMedia('(min-width:910px)')
+const phone = matchMedia('(max-width:720px)'), wide = matchMedia('(min-width:900px)')
 let depths=[]
 /** Put each card under the shortest column. Heights are known before pictures load. */
 function spread(cards) {
   // As many as fit at the console's width, or the number chosen while each still has room.
   const fit=least=>Math.max(1,Math.floor((wall.clientWidth+16)/(least+16))), chosen=Number(el('#columns').value)
-  const n=phone.matches||!grid()?1:chosen?Math.min(chosen,fit(220)):Math.min(4,fit(280))
+  const n=phone.matches||!grid()?1:chosen?Math.min(chosen,fit(220)):fit(280)
   wall.classList.toggle('wall',n>1)
   if (n===1) {
     wall.style.height=''
@@ -555,7 +535,7 @@ function drawFolders() {
   for (const {name,count:n} of page.folders) folderRow(name,n,view.folder===name,()=>choose(name,false))
   box.scrollTo(scrollLeft,scrollTop)
   if (marked!==list.value) {marked=list.value;showMarked()}
-  el('main').classList.remove('waiting')
+  document.body.classList.remove('waiting')
   fade()
 }
 /** Show that a long list goes on below. */
@@ -572,11 +552,14 @@ function showMarked() {
 }
 /** Keep the order of the tab key the same as the order on screen. The search field never moves. */
 function arrange() {
-  const nav=el('.folders'), had=nav.contains(document.activeElement)&&document.activeElement
+  const had=document.activeElement, folders=el('.folders'), pages=el('.pages')
   shut()
-  if (wide.matches) el('.side').append(nav)
-  else el('.content').before(nav)
-  if (had) had.focus({preventScroll:true})
+  if (wide.matches) el('.side').append(folders,pages)
+  else {
+    el('.brand').after(pages)
+    el('.content').before(folders)
+  }
+  if (had!==document.activeElement) had.focus({preventScroll:true})
   showMarked()
 }
 wide.addEventListener('change',arrange)

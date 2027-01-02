@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shlex
 import shutil
@@ -656,14 +657,19 @@ class Parity(unittest.TestCase):
     def test_bookmarks_page(self):
         request = self.settings()
         page = request("/bookmarks", headers={}).decode()
-        self.assertIn('<a href="/bookmarks" aria-current="page">Bookmarks</a>', page)
         settings = request("/").decode()
-        self.assertIn('<a href="/bookmarks">Bookmarks</a>', settings)
-        # Both headers run Holmes, Bookmarks, Settings, which is also the tab order.
+        frames = [html.split('<header class="side">')[1].split("</header>")[0] for html in (page, settings)]
+        # Holmes opens Bookmarks. Settings comes last, which is also the tab order.
+        for frame, links in zip(frames, (["/bookmarks", "/"], ["/bookmarks", "/bookmarks", "/"])):
+            self.assertEqual([part.split('"')[0] for part in frame.split(' href="/')[1:]], [link[1:] for link in links])
+        self.assertIn('class="brand" href="/bookmarks" aria-current="page"', frames[0])
+        self.assertIn('class="page" href="/" aria-current="page"', frames[1])
+        self.assertNotIn('aria-current="page"', frames[0].split('class="pages"')[1])
+        # Settings never asks for bookmarks just to fill the sidebar.
+        self.assertNotIn("bookmarkOpen", settings)
+        self.assertNotIn('id="folders"', settings)
         for html in (page, settings):
-            header = html.split("<header>")[1].split("</header>")[0]
-            self.assertEqual([part.split('"')[0] for part in header.split('<a href="')[1:]],
-                             ["/", "/bookmarks", "/"])
+            self.assertIsNone(re.search(r"@[A-Z]+@", html))
         # One search field and one folder list serve every width.
         self.assertEqual(page.count('type="search"'), 1)
         self.assertEqual(page.count('id="folders"'), 1)
