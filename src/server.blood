@@ -36,7 +36,7 @@ priv fn bookmarks_page(home: str, size: str, cursor: str) -> str
     let who = account(home)?
     let path = "/users/${who.user_id}/bookmarks?max_results=$count"
     if !cursor.is_empty() { path.push("&pagination_token=$cursor") }
-    path.push("&post.fields=author_id,created_at,note_post,attachments&expansions=author_id,attachments.media_keys&user.fields=name,username,profile_image_url&media.fields=type,url,preview_image_url,alt_text")
+    path.push("&post.fields=author_id,created_at,note_post,attachments,entities&expansions=author_id,attachments.media_keys&user.fields=name,username,profile_image_url&media.fields=type,url,preview_image_url,alt_text,width,height")
     checked(request(path, who.access_token, ""), false)?
 }
 

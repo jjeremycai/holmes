@@ -114,10 +114,54 @@ test("X pages keep full text, pictures from X only, and safe cursors", () => {
   }))
   expect(items).toHaveLength(1)
   expect(items[0]).toMatchObject({ text: "The whole <post>", name: "Mara", avatar: "", posted: Date.UTC(2026, 11, 1), pictures: [
-    { url: "https://pbs.twimg.com/media/a.jpg", alt: "Kiln", video: false }, { url: "https://pbs.twimg.com/b.jpg", alt: "", video: true }] })
+    { url: "https://pbs.twimg.com/media/a.jpg", alt: "Kiln", video: false, width: 0, height: 0 },
+    { url: "https://pbs.twimg.com/b.jpg", alt: "", video: true, width: 0, height: 0 }] })
   expect(next).toBe("")
   for (const bad of ["<html>", "null", '{"data":5}', '{"errors":[{"title":"Forbidden"}]}']) expect(() => fromX(bad)).toThrow()
   expect(fromX('{"meta":{"result_count":0}}').items).toEqual([])
+})
+
+test("picture sizes, links and original text survive from X and from files", () => {
+  const url = "https://pbs.twimg.com/media/a.jpg"
+  const urls = [
+    { url: "https://t.co/aaa", expanded_url: "https://example.org/clay?a=1", display_url: "example.org/clay", title: "Clay &amp; fire" },
+    { url: "https://t.co/bbb", expanded_url: "https://x.com/potter/status/5/photo/1", display_url: "pic.x.com/b" },
+    { url: "https://t.co/ccc", expanded_url: "https://example.org/a.jpg", media_key: "a" },
+    { url: "https://t.co/ddd", expanded_url: "javascript:alert(1)" },
+    { url: "https://evil.example/t.co/e", expanded_url: "https://example.org" },
+  ]
+  const link = { url: "https://t.co/aaa", to: "https://example.org/clay?a=1", shown: "example.org/clay", title: "Clay & fire" }
+  const fromApi = (media: object) => fromX(JSON.stringify({
+    data: [{ id: "5", text: "https://t.co/aaa", entities: { urls }, attachments: { media_keys: ["a"] } }],
+    includes: { media: [{ media_key: "a", type: "photo", url, ...media }] },
+  })).items
+  archive.add(fromApi({ width: 1200, height: 800 }), "newest")
+  expect(archive.one("5")).toMatchObject({ links: [link], pictures: [{ url, width: 1200, height: 800 }] })
+  // Half a size, or a nonsense one, counts as none. It doesn't replace a known size.
+  for (const bad of [{ width: 1200 }, { width: -4, height: 9 }, { width: "12", height: 9 }, { width: 1e9, height: 9 }]) {
+    expect(fromApi(bad)[0]!.pictures[0]).toMatchObject({ width: 0, height: 0 })
+  }
+  archive.add([post(5, "https://t.co/aaa", { images: [{ url }], originalText: "Leire og ild" })], "file")
+  expect(archive.one("5")).toMatchObject({ links: [link], original: "Leire og ild", pictures: [{ width: 1200, height: 800 }] })
+  expect(found("leire")).toEqual(["5"])
+  // Cards carry a link only when the post is nothing else, and never the original text.
+  archive.add([post(6, "Read this https://t.co/aaa", { entities: { urls }, images: [{ url, width: 90, height: 160 }] })], "file")
+  expect(archive.one("6")).toMatchObject({ links: [link], pictures: [{ width: 90, height: 160 }] })
+  const cards = Object.fromEntries(archive.list({}).items.map((item) => [item.id, item]))
+  expect([cards["5"]!.links, cards["5"]!.original, cards["6"]!.links]).toEqual([[link], "", []])
+})
+
+test("an archive made before sizes and links opens with its posts", () => {
+  archive.add([post(1, "Kept", { folders: ["Kilns"] })], "file")
+  const old = new Database(join(home, "bookmarks/archive.sqlite"))
+  old.exec("ALTER TABLE posts DROP COLUMN original; ALTER TABLE posts DROP COLUMN links")
+  old.run("UPDATE posts SET pictures=?", [JSON.stringify([{ url: "https://pbs.twimg.com/media/a.jpg", alt: "", video: false }])])
+  old.close()
+  archive.close()
+  archive = new Archive(home)
+  expect(archive.one("1")).toMatchObject({ text: "Kept", folders: ["Kilns"], original: "", links: [] })
+  archive.add([post(1, "Kept", { images: [{ url: "https://pbs.twimg.com/media/a.jpg", width: 30, height: 20 }] })], "file")
+  expect(archive.one("1").pictures[0]!.width).toBe(30)
 })
 
 test("checks read one page first, then only the gap, and older pages on request", async () => {

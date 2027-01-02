@@ -5,21 +5,27 @@ import { join } from "node:path"
 /** An error whose words are safe to show in the panel. */
 export class Notice extends Error {}
 
-export type Picture = { url: string; alt: string; video: boolean }
+/** Width and height are 0 when the source didn't say. */
+export type Picture = { url: string; alt: string; video: boolean; width: number; height: number }
+/** Where one of X's t.co links in a post goes. */
+export type Link = { url: string; to: string; shown: string; title: string }
 export type Bookmark = {
   id: string
   url: string
   text: string
+  /** The text before translation, when an imported file has one. */
+  original: string
   handle: string
   name: string
   avatar: string
   posted: number | null
   saved: number | null
   pictures: Picture[]
+  links: Link[]
   folders: string[]
 }
 export type Listed = Bookmark & { cut: boolean; more: number }
-type Row = Omit<Bookmark, "pictures" | "folders"> & { pictures: string; folders: string | null }
+type Row = Omit<Bookmark, "pictures" | "links" | "folders"> & { pictures: string; links: string; folders: string | null }
 type Incoming = Omit<Bookmark, "saved"> & { saved?: number | null }
 
 export const PAGE = 48
@@ -49,7 +55,7 @@ const folderKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " 
 const SPLIT = "\u001f"
 const FOLDERS = `(SELECT group_concat(name, char(31)) FROM (SELECT f.name FROM filed JOIN folders f ON f.key = filed.folder
   WHERE filed.post = p.id ORDER BY f.name COLLATE NOCASE))`
-const COLUMNS = `p.id,p.url,p.text,p.handle,p.name,p.avatar,p.posted,p.saved,p.pictures,${FOLDERS} AS folders`
+const COLUMNS = `p.id,p.url,p.text,p.handle,p.name,p.avatar,p.posted,p.saved,p.pictures,p.original,p.links,${FOLDERS} AS folders`
 
 const text = (value: unknown, limit: number) =>
   typeof value === "string" ? value.replace(/[\u0000-\u0008\u000b-\u001f]/g, " ").trim().slice(0, limit) : ""
@@ -62,6 +68,23 @@ const xImage = (value: unknown) =>
   typeof value === "string" && value.length <= 500 && /^https:\/\/pbs\.twimg\.com\/[^\s"'<>]+$/.test(value) ? value : ""
 const unescape = (value: string) =>
   value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&")
+const side = (value: unknown) => (Number.isInteger(value) && (value as number) > 1 && (value as number) <= 20000 ? value as number : 0)
+/** Both sides, or neither, so the page never works out a shape from half of one. */
+const size = (media: any) => {
+  const width = side(media?.width), height = side(media?.height)
+  return width && height ? { width, height } : { width: 0, height: 0 }
+}
+/** X lists a post's links here. The ones for its own pictures are left out. */
+const linksIn = (...entities: any[]): Link[] => {
+  const found = new Map<string, Link>()
+  for (const entry of entities.flatMap((e) => (Array.isArray(e?.urls) ? e.urls : []))) {
+    const url = text(entry?.url, 100), to = text(entry?.expanded_url, 1000)
+    if (!/^https:\/\/t\.co\/\w+$/.test(url) || !/^https?:\/\/[^\s"'<>]+$/.test(to)) continue
+    if (entry.media_key || /^https:\/\/(x|twitter)\.com\/[^?#]+\/(photo|video)\/\d+$/.test(to)) continue
+    found.set(url, { url, to, shown: text(entry.display_url, 200), title: unescape(text(entry.title, 200)) })
+  }
+  return [...found.values()].slice(0, 20)
+}
 
 export function folderName(value: unknown) {
   const name = text(value, 200).replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim()
@@ -85,6 +108,7 @@ export function fromX(body: string): { items: Incoming[]; next: string } {
       id: t.id,
       url: `https://x.com/${handle || "i/web"}/status/${t.id}`,
       text: unescape(text(t.note_post?.text ?? t.note_tweet?.text ?? t.text, 30000)),
+      original: "",
       handle,
       name: text(user?.name, 200),
       avatar: xImage(user?.profile_image_url),
@@ -92,8 +116,9 @@ export function fromX(body: string): { items: Incoming[]; next: string } {
       pictures: (t.attachments?.media_keys ?? []).flatMap((key: string) => {
         const item = media.get(key)
         const url = xImage(item?.url ?? item?.preview_image_url)
-        return url ? [{ url, alt: text(item.alt_text, 1000), video: item.type !== "photo" }] : []
+        return url ? [{ url, alt: text(item.alt_text, 1000), video: item.type !== "photo", ...size(item) }] : []
       }),
+      links: linksIn(t.entities, t.note_post?.entities ?? t.note_tweet?.entities),
       folders: [],
     }
   })
@@ -109,6 +134,7 @@ export function fromFile(value: any): Incoming | undefined {
     id,
     url,
     text: unescape(text(value.text, 30000)),
+    original: unescape(text(value.originalText, 30000)),
     handle: text(value.authorHandle, 40).replace(/^@/, ""),
     name: text(value.authorName, 200),
     avatar: xImage(value.authorAvatar),
@@ -117,8 +143,9 @@ export function fromFile(value: any): Incoming | undefined {
     pictures: (Array.isArray(value.images) ? value.images : []).slice(0, 20).flatMap((image: any) => {
       const source = xImage(image?.url)
       const video = image?.type === "video" || image?.type === "animated_gif"
-      return source ? [{ url: source, alt: text(image.description, 1000), video }] : []
+      return source ? [{ url: source, alt: text(image.description, 1000), video, ...size(image) }] : []
     }),
+    links: linksIn(value.entities),
     folders: (Array.isArray(value.folders) ? value.folders : []).slice(0, MOST_FILED).flatMap((name: unknown) => {
       try { return [folderName(name)] } catch { return [] }
     }),
@@ -162,6 +189,10 @@ export class Archive {
         text, handle, name, folders,
         tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3 4'
       );`)
+    // Archives made before these were kept.
+    const has = this.db.query<{ name: string }, []>("PRAGMA table_info(posts)").all().map((column) => column.name)
+    if (!has.includes("original")) this.db.exec("ALTER TABLE posts ADD COLUMN original TEXT NOT NULL DEFAULT ''")
+    if (!has.includes("links")) this.db.exec("ALTER TABLE posts ADD COLUMN links TEXT NOT NULL DEFAULT '[]'")
   }
 
   get(key: string) {
@@ -180,7 +211,7 @@ export class Archive {
   /** The index shares row numbers with posts, so replacing one entry doesn't scan the rest. */
   private index(id: string) {
     const row = this.db.query<{ n: number; text: string; handle: string; name: string; folders: string | null }, [string]>(
-      `SELECT p.rowid AS n,p.text,p.handle,p.name,${FOLDERS} AS folders FROM posts p WHERE p.id=?`).get(id)!
+      `SELECT p.rowid AS n,p.text||' '||p.original AS text,p.handle,p.name,${FOLDERS} AS folders FROM posts p WHERE p.id=?`).get(id)!
     this.db.run("DELETE FROM search WHERE rowid=?", [row.n])
     this.db.run("INSERT INTO search(rowid,text,handle,name,folders) VALUES(?,?,?,?,?)",
       [row.n, plain(row.text), plain(row.handle), plain(row.name), plain((row.folders ?? "").replaceAll(SPLIT, " "))])
@@ -209,14 +240,18 @@ export class Archive {
         const rank = from === "file" ? item.saved ?? item.posted ?? top - i : top - i
         // A second copy fills in what X knows now. It never loses the saved date or the order.
         this.db.run(
-          `INSERT INTO posts(id,url,text,handle,name,avatar,posted,saved,pictures,rank,arrived)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+          `INSERT INTO posts(id,url,text,handle,name,avatar,posted,saved,pictures,rank,arrived,original,links)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
            url=excluded.url, text=coalesce(nullif(excluded.text,''),text), handle=coalesce(nullif(excluded.handle,''),handle),
            name=coalesce(nullif(excluded.name,''),name), avatar=coalesce(nullif(excluded.avatar,''),avatar),
            posted=coalesce(excluded.posted,posted), saved=coalesce(saved,excluded.saved),
-           pictures=CASE WHEN excluded.pictures='[]' THEN pictures ELSE excluded.pictures END`,
+           pictures=CASE WHEN excluded.pictures='[]' OR (instr(excluded.pictures,'"width":0') AND instr(pictures,'"width":')
+             AND NOT instr(pictures,'"width":0')) THEN pictures ELSE excluded.pictures END,
+           original=coalesce(nullif(excluded.original,''),original),
+           links=CASE WHEN excluded.links='[]' THEN links ELSE excluded.links END`,
           [item.id, item.url, item.text, item.handle, item.name, item.avatar, item.posted, item.saved ?? null,
-            JSON.stringify(item.pictures), rank, from === "newest" ? now : 0],
+            JSON.stringify(item.pictures), rank, from === "newest" ? now : 0,
+            item.original, JSON.stringify(item.links)],
         )
         for (const name of item.folders) this.put(item.id, this.addFolder(name))
         this.index(item.id)
@@ -231,7 +266,7 @@ export class Archive {
     this.db.run("INSERT OR IGNORE INTO filed VALUES(?,?)", [id, key])
   }
   private read(row: Row): Bookmark {
-    return { ...row, pictures: JSON.parse(row.pictures), folders: row.folders?.split(SPLIT) ?? [] }
+    return { ...row, pictures: JSON.parse(row.pictures), links: JSON.parse(row.links), folders: row.folders?.split(SPLIT) ?? [] }
   }
   one(id: string) {
     const row = this.db.query<Row, [string]>(`SELECT ${COLUMNS} FROM posts p WHERE p.id=?`).get(id)
@@ -253,7 +288,7 @@ export class Archive {
       binds.push(link[1]!)
     } else if (query && (UNSPACED.test(query) || !words)) {
       for (const word of query.toLowerCase().split(/\s+/)) {
-        where.push(`instr(lower(p.text||' '||p.handle||' '||p.name||' '||ifnull(${FOLDERS},'')),?)>0`)
+        where.push(`instr(lower(p.text||' '||p.original||' '||p.handle||' '||p.name||' '||ifnull(${FOLDERS},'')),?)>0`)
         binds.push(word)
       }
     } else if (words) {
@@ -277,7 +312,9 @@ export class Archive {
       .map((row): Listed => {
         const item = this.read(row)
         const pictures = item.pictures.slice(0, CARD_PICTURES).map((p) => ({ ...p, alt: p.alt.slice(0, 200) }))
-        return { ...item, text: item.text.slice(0, CARD_TEXT), cut: item.text.length > CARD_TEXT,
+        // A card names a link only when the post is nothing else.
+        const links = /^(https:\/\/t\.co\/\w+\s*)+$/.test(item.text) ? item.links.slice(0, 1) : []
+        return { ...item, original: "", links, text: item.text.slice(0, CARD_TEXT), cut: item.text.length > CARD_TEXT,
           pictures, more: item.pictures.length - pictures.length }
       })
     return {

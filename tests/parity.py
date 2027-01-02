@@ -688,6 +688,8 @@ class Parity(unittest.TestCase):
         self.assertEqual((method, urlsplit(path).path, token, body), ("GET", "/2/users/42/bookmarks", "Bearer old", ""))
         self.assertEqual((query["max_results"], query["pagination_token"]), (["100"], ["7140dib-_"]))
         self.assertIn("note_post", query["post.fields"][0])
+        self.assertIn("entities", query["post.fields"][0])
+        self.assertTrue({"width", "height", "alt_text", "preview_image_url"} <= set(query["media.fields"][0].split(",")))
         self.assertIn("profile_image_url", query["user.fields"][0])
         self.assertNotIn("public_metrics", path)
         self.run_holmes("bookmarks", "20")
