@@ -255,7 +255,7 @@ test("a file without saved dates keeps its order, across pieces and a second imp
 })
 
 test("the file an agent is asked for imports whole, twice, and its posts stay text", async () => {
-  const view = await Bun.file(new URL("../../src/bookmarks_view.blood", import.meta.url)).text()
+  const view = await Bun.file(new URL("../../src/agent_file.blood", import.meta.url)).text()
   const request = view.split('AGENT_FILE_REQUEST: str = r##"')[1]!.split('"##')[0]!
   const file = JSON.parse(request.slice(request.indexOf("\n{"), request.lastIndexOf("\n}") + 2))
   expect(file.complete).toBe(false)

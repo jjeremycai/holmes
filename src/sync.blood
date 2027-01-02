@@ -163,12 +163,15 @@ priv fn export_bundle(home: str) -> str needs { std.sys.Fs } fails { Problem } {
     let active_routes: Option<Routes> = if is_configured { .Some(routes(home, .Read)?) } else { .None }
     let ledger = std.json.decode<Vec<Saved>>(optional_file(std.path.join(home, "interest-bookmarks.json"), "[]")?) ??
         fail problem("Invalid interest-bookmarks.json.")
+    // The other side takes a bundle of at most 2 MB, so it carries the newest.
+    let recent = all_bookmarks(home)?
+    while recent.len() > BOOKMARK_CAP { recent.pop() ?? break }
     let bundle = SyncBundle {
         version: 1,
         configured: is_configured,
         routes: move active_routes,
         interests: optional_file(std.path.join(home, "interests.md"), "")?,
-        bookmarks: all_bookmarks(home)?,
+        bookmarks: move recent,
         interestBookmarks: move ledger,
         digests: list_digests(home, 20)?
     }

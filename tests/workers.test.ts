@@ -1,58 +1,7 @@
-import { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import bookmarksWorker from "../workers/bookmarks/src/index.ts"
 import emailWorker from "../workers/email/src/index.ts"
-
-const migrationSql = readFileSync(
-  join(import.meta.dir, "../workers/bookmarks/migrations/0001_bookmarks.sql"),
-  "utf8",
-)
-
-function createD1() {
-  const sqlite = new Database(":memory:")
-  sqlite.exec(migrationSql)
-
-  function makeStmt(sql: string, bound: unknown[] = []): any {
-    return {
-      bind(...values: unknown[]) {
-        return makeStmt(sql, values)
-      },
-      async all() {
-        const results = sqlite.query(sql).all(...(bound as any[]))
-        return { results, success: true }
-      },
-      async first(colName?: string) {
-        const row = sqlite.query(sql).get(...(bound as any[])) as Record<string, unknown> | null
-        if (!row) return null
-        return colName ? (row[colName] ?? null) : row
-      },
-      async run() {
-        const info = sqlite.run(sql, bound as any[])
-        return { results: [], success: true, meta: { changes: info.changes } }
-      },
-    }
-  }
-
-  return {
-    db: {
-      prepare(sql: string) {
-        return makeStmt(sql)
-      },
-      async batch(statements: { run(): Promise<any> }[]) {
-        const out = []
-        for (const s of statements) out.push(await s.run())
-        return out
-      },
-      async exec(sql: string) {
-        sqlite.exec(sql)
-        return { count: 1, duration: 0 }
-      },
-    },
-    close: () => sqlite.close(),
-  }
-}
+import { createD1 } from "./d1.ts"
 
 const ctx = {
   waitUntil() {},
@@ -167,9 +116,14 @@ test("bookmarks Worker is private by default, merges updates, searches and enfor
     const page = await bookmarksWorker.fetch(new Request(origin + "/?q=Ash", { headers: { Cookie: cookie } }), env, ctx)
     expect(page.status).toBe(200)
     const html = await page.text()
-    expect(html).toContain("@glazer")
-    expect(html).not.toContain("<script>alert(1)</script>")
-    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;")
+    // Posts reach the page only as JSON, so nothing in them is ever part of it.
+    expect(html).not.toContain("glazer")
+    const listed: any = await (await bookmarksWorker.fetch(new Request(origin + "/control", {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: origin, "X-Holmes": "settings" },
+      body: JSON.stringify({ action: "bookmarks", filter: { query: "Ash" } }),
+    }), env, ctx)).json()
+    expect(listed.items[0]).toMatchObject({ handle: "glazer", text: expect.stringContaining("<script>alert(1)</script>") })
 
     // Cross-origin DELETE with session cookie is blocked; same-origin DELETE succeeds.
     const csrfDelete = await bookmarksWorker.fetch(

@@ -266,7 +266,7 @@ With Bookmarks set to Agent, the page offers a request to copy in place of **Che
 
 Bookmarks that Billy saves for you show up by themselves, along with any from a [folder sync](#use-it-with-grok-bot) or your [hosted library](#1-bookmarks-library-workersbookmarks). Each post appears once. If Billy matched it to one of your interests, opening the post shows which. Posts that Billy was asked to save but hasn't confirmed stay under **Digests and sync** in Settings.
 
-It doesn't work the other way yet. Posts from **Check X** or a file aren't sent to the hosted library or included in a folder sync, and agents don't see them through `bookmarks_read`.
+Posts from **Check X** or a file, and your folders, reach the hosted library once you [upload them](#what-is-sent-and-when). A folder sync doesn't include them. Agents don't see them through `bookmarks_read` unless **Sync now** has brought the library's newest 500 back into the record they read.
 
 #### Import a file
 
@@ -298,11 +298,69 @@ Everything in Holmes works locally without deploying anything. Two small Workers
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jjeremycai/holmes/tree/main/workers/bookmarks)
 
-Stores the bookmarks Holmes and Billy save (from the X API, Browser handoffs or Agent `bookmark_record` write-backs) in a Cloudflare D1 database and serves a private, searchable web library of them.
+Your Bookmarks page, online and private: the same sidebar, search, folders, cards and post view, on your own Cloudflare account. It can hold everything in your local archive and keep several computers the same.
 
-- **Privacy.** Refuses every request until `HOLMES_LIBRARY_KEY` (16+ characters, e.g. `openssl rand -hex 32`, prompted during one-click deploy) is set. API pushes require `Authorization: Bearer <HOLMES_LIBRARY_KEY>`; opening the page in a browser prompts for the same key and stores an `HttpOnly`, `SameSite=Strict` session cookie. You can also place Cloudflare Access in front of the Worker domain.
-- **What it costs.** Runs on the **Workers Free** plan (100,000 Worker requests/day, 5M D1 rows read/day, 100,000 D1 rows written/day, 5 GB storage). The deploy button automatically provisions the `DB` D1 database and runs [`migrations/0001_bookmarks.sql`](workers/bookmarks/migrations/0001_bookmarks.sql).
-- **Point Holmes at it.** In the local console, open **Digests and sync → Hosted bookmarks library (Cloudflare)**, enter your Worker URL and `HOLMES_LIBRARY_KEY` (or click **Generate key** before deploying), and choose **Save library**. New bookmarks push automatically, **Open library ↗** opens the page, and **Sync now** pushes what Billy recorded here and pulls the newest 500 from the library (useful between your Mac and Grok Bot). Or set `HOLMES_LIBRARY_URL` and `HOLMES_LIBRARY_KEY` in the environment.
+It leaves out what needs your computer (Check X, importing, email, Settings) and adds **Lock**, **Remove from library** and an **Only interest matches** filter.
+
+#### Deploy it
+
+You need a Cloudflare account and a GitHub or GitLab account.
+
+1. In Holmes, open **Settings → Digests and sync → Hosted bookmarks library (Cloudflare)** and choose **Generate key**. Keep the copied key somewhere safe. `openssl rand -hex 32` works too.
+2. Press the **Deploy to Cloudflare** button above. Sign in, and connect the GitHub or GitLab account where Cloudflare should put your copy of the code.
+3. Keep the suggested names or choose your own. Cloudflare creates the D1 database for you.
+4. Paste your key as `HOLMES_LIBRARY_KEY`, replacing any example text. The Worker refuses to run with the example.
+5. Leave the build and deploy commands as they are. The deploy command, `npm run deploy`, sets up the database and then publishes the Worker. Choose to create and deploy.
+6. Open the `workers.dev` address it gives you and unlock it with the key. It is empty until Holmes sends something.
+7. Back in Holmes, enter that address and the key, then choose **Save library** and **Test connection**.
+
+Or from a clone: `cd workers/bookmarks && npm install`, create a database with `npx wrangler d1 create holmes-bookmarks`, put its ID in `wrangler.jsonc`, run `npm run deploy`, then `npx wrangler secret put HOLMES_LIBRARY_KEY`.
+
+#### What is sent, and when
+
+- **Bookmarks Billy saves** go to the library as they are saved, while **Send new bookmarks automatically** is on. **Sync now** also sends the ones Billy recorded earlier.
+- **Everything else**, meaning posts from Check X, imported files and your folders, stays on your computer until you choose **Upload bookmarks…** and confirm. Holmes first checks what the library already has, then tells you how many bookmarks will go and where. Updating Holmes never starts this.
+- **After that upload**, new bookmarks and folder changes follow a few seconds after they happen, or only with **Sync now** if automatic sending is off. The Bookmarks page says so under its **⋯** menu. **Stop sending** ends it, and leaves what is already online.
+- **Sync now** also brings in what changed online or on your other computers, with no limit on how many. An interrupted sync goes on from where it stopped.
+
+Pictures aren't copied. The library keeps their addresses on X and your browser loads them from there, as the local page does.
+
+When two sides disagree:
+
+- Folder changes from both sides are combined. A folder deleted on one side goes from the other, unless posts were added to it there since.
+- If a post itself differs, changes this computer hasn't sent yet win. Otherwise the library's copy does. Blanks are always filled from the other side.
+- **Remove from library** takes a post offline only. Your computer keeps its copy and won't send it again. If Billy saves that post again, it comes back.
+- If you point Holmes at another library, or the library's database is replaced, nothing is sent until you agree again.
+
+#### Update one you already have
+
+Your bookmarks stay. The update adds columns and tables and fills them in from what is there.
+
+- **Deployed with the button:** your repository is a separate copy, so it doesn't get updates by itself. Copy `src/`, `migrations/`, `package.json` and `tsconfig.json` from [`workers/bookmarks`](workers/bookmarks) over yours. Keep your own `wrangler.jsonc`, since it holds your Worker's name and database ID, and add the `workers_dev`, `preview_urls`, `redact_query_string` and `ratelimits` settings from ours. Leave `workers_dev` out if you turned that address off. Commit, and Cloudflare deploys it.
+- **Deployed from a clone:** save your `database_id`, pull, put it back in `wrangler.jsonc`, then run `npm install && npm run deploy` in `workers/bookmarks`.
+
+Update the Worker before or after Holmes, in either order. Older versions of Holmes keep working with the new Worker. A newer Holmes with an older Worker syncs only what Billy saves, and tells you to update.
+
+#### What it costs
+
+It fits the **Workers Free** plan: 100,000 requests, 5 million D1 rows read and 100,000 rows written a day, and 500 MB for one database. Measured locally with 10,000 short posts:
+
+| | Rows read | Rows written |
+| --- | --- | --- |
+| Upload all 10,000 | 135,000 | 74,000 |
+| Add one post | about 10 | about 7 |
+| Open the page | about 450, or 37,000 after a change | 0 or 1 |
+| Search | 500 to 60,000, more for common words and for Chinese, Japanese or Thai | 0 |
+
+More than about 13,000 posts may not fit in one day's free writes. If the limit stops an upload, choose **Sync now** after 00:00 UTC and it goes on. On the paid plan ($5 a month) the first 50 million writes a month are included.
+
+#### Privacy
+
+- Nothing answers without `HOLMES_LIBRARY_KEY`, and the Worker won't start with a missing, short or example key. Your browser stays unlocked for 30 days in a cookie that scripts can't read. Changing the key ends every session.
+- Sign-in allows about 10 tries a minute from one address. Your key's length is the real protection, so use a generated one.
+- The page runs only its own script, loads pictures only from X, and asks search engines to stay away. Cloudflare preview addresses are off, and searches are kept out of the logs.
+- You can put Cloudflare Access in front of it too. Holmes would then need to be let through, because it signs in with the key alone.
+- To set the address and key outside the panel, use `HOLMES_LIBRARY_URL` and `HOLMES_LIBRARY_KEY`.
 
 ### 2. Email sending (`workers/email`)
 
@@ -347,7 +405,7 @@ bun test ./tests
 python3 tests/parity.py
 ```
 
-After changing `assets/holmes.webp` or the routine prompt, run `python3 assets/embed.py` before building.
+After changing `assets/holmes.webp`, `assets/bookmarks.html`, `src/frame.blood` or the routine prompt, run `python3 assets/embed.py` before building. Both Bookmarks pages, the local one and the Worker's, come from `assets/bookmarks.html`. A test fails when a generated file is out of date.
 
 The original local TypeScript implementation lives in `tests/reference`. The integration suite compares MCP messages and uses a temporary build with a local HTTPS server for X requests. It creates disposable homes and uses no real X account.
 
