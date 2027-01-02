@@ -1291,6 +1291,17 @@ class Parity(unittest.TestCase):
         self.assertIn("450 in library (0 new locally)", request("/library", "POST", data={"action": "sync"})["message"])
         self.assertEqual(len(json.loads((self.home / "bookmarks.json").read_text())), 450)
 
+        # A long record keeps everything through a save and a sync. An export carries the newest.
+        (self.home / "bookmarks.json").write_text(json.dumps([
+            {"id": str(1000 + i), "url": "", "text": "note", "at": 1000 + i} for i in range(700)]))
+        c.call("bookmark_record", post="903", author="potter", text="Ash glaze")
+        self.server.library_items = [{"id": "904", "url": "", "text": "From elsewhere", "at": 5}]
+        request("/library", "POST", data={"action": "sync"})
+        kept = [b["id"] for b in json.loads((self.home / "bookmarks.json").read_text())]
+        self.assertEqual(len(kept), 702)
+        self.assertEqual(kept[-1], "1699")
+        self.assertEqual(len(json.loads(self.run_holmes("export"))["bookmarks"]), 500)
+
         forgotten = request("/library", "POST", data={"action": "forget"})
         self.assertFalse(forgotten["hasKey"])
 

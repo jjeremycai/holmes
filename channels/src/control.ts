@@ -5,6 +5,7 @@ import { Archive, check, fromFile, nativePage, Notice, type ReadPage } from "./b
 import { keys, type Env, type Vault } from "./credentials.ts"
 import { AGENT, fingerprint, latest, senderName, Store, type Channel, type Digest } from "./digests.ts"
 import { bookmarksEmail, digestEmail } from "./email.ts"
+import { connection, Library, type Progress } from "./library.ts"
 import { deliveryEnv, readSettings } from "./preferences.ts"
 import { probe } from "./probes.ts"
 import { Service } from "./service.ts"
@@ -22,6 +23,11 @@ export class Control {
   private revision = 0
   private login?: ReturnType<typeof Bun.spawn>
   private loginState = ""
+  private syncing?: Promise<void>
+  private progress?: Progress
+  private synced = ""
+  private trouble = ""
+  private soon?: ReturnType<typeof setTimeout>
 
   private async authorize(client: string, write: boolean, dms: boolean) {
     if (this.login) throw new Notice("A sign-in is already open. Finish or cancel it first.")
@@ -57,7 +63,8 @@ export class Control {
   }
 
   constructor(private home: string, private vault: Vault, private env: Env, private request = fetch,
-    private readPage: ReadPage = nativePage(join(root, "holmes"), home, env)) {}
+    private readPage: ReadPage = nativePage(join(root, "holmes"), home, env),
+    private delay = 5000) {}
 
   private async stored() {
     try { return await this.vault.read() }
@@ -77,6 +84,76 @@ export class Control {
       }
     })
     return { env, routes }
+  }
+
+  /** What Settings and the Bookmarks page say about the online library. Counting reads every post, so it is asked for. */
+  private libraryState(archive: Archive, count = false) {
+    const to = connection(this.home, this.env)
+    if (!to) return { connected: false, sending: false }
+    const library = new Library(archive, to, this.request), waiting = count ? library.count() : 0
+    return {
+      connected: true, host: to.host, auto: to.auto, sending: library.sending, running: !!this.syncing, progress: this.progress,
+      message: this.synced, problem: this.trouble,
+      ...count ? { waiting, token: this.uploadToken(to.url, waiting) } : {},
+    }
+  }
+  private uploadToken(url: string, count: number) { return fingerprint("upload", url, String(count)) }
+
+  /** Runs on its own, because a first upload takes longer than the panel waits for an answer. */
+  private syncLibrary() {
+    clearTimeout(this.soon)
+    this.soon = undefined
+    return this.syncing ??= (async () => {
+      const progress: Progress = this.progress = { sent: 0, total: 0, received: 0 }
+      this.synced = this.trouble = ""
+      let archive: Archive | undefined
+      try {
+        const to = connection(this.home, this.env)
+        if (!to) throw new Notice("Save the library URL and secret key first.")
+        archive = new Archive(this.home)
+        archive.absorb(this.home)
+        await new Library(archive, to, this.request).sync(progress)
+        this.synced = `Synced · ${progress.sent} sent, ${progress.received} new here.`
+      } catch (error) {
+        this.trouble = error instanceof Notice ? error.message : "The sync stopped. Try again."
+      } finally {
+        archive?.close()
+        this.syncing = undefined
+      }
+    })()
+  }
+  /** After a change here, if the user has uploaded before and sends changes automatically. */
+  private syncSoon(archive: Archive) {
+    try {
+      const to = connection(this.home, this.env)
+      if (!to?.auto || !new Library(archive, to, this.request).sending) return
+    } catch { return }
+    clearTimeout(this.soon)
+    this.soon = setTimeout(() => void (this.syncing ?? Promise.resolve()).then(() => this.syncLibrary()), this.delay)
+  }
+
+  private async library(input: any) {
+    const archive = new Archive(this.home)
+    try {
+      const to = connection(this.home, this.env)
+      if (input.action === "library") {
+        if (to && input.count) archive.absorb(this.home)
+        return this.libraryState(archive, input.count === true)
+      }
+      if (!to) throw new Notice("Save the library URL and secret key first.")
+      const library = new Library(archive, to, this.request)
+      if (input.action === "libraryStop") library.sending = false
+      else if (input.action === "librarySync" || input.action === "libraryUpload") {
+        if (this.syncing) throw new Notice("A sync is already running.")
+        if (input.action === "libraryUpload") {
+          // The number the user agreed to has to be the number that goes.
+          if (input.confirm !== this.uploadToken(to.url, library.count())) throw new Notice("Your bookmarks or library changed. Review the upload again.")
+          library.sending = true
+        }
+        void this.syncLibrary()
+      } else throw new Notice("Unknown action.")
+      return this.libraryState(archive)
+    } finally { archive.close() }
   }
 
   async stop() {
@@ -141,6 +218,7 @@ export class Control {
 
   private async bookmarks(input: any, settings: any) {
     const archive = new Archive(this.home)
+    let changed = false
     try {
       const { action } = input
       if (action === "bookmarkOpen") return archive.one(String(input.id))
@@ -180,7 +258,8 @@ export class Control {
         } finally { store.close() }
       }
       // What agents, sync and import recorded goes in first, so a check or a file adds to it.
-      const problem = archive.absorb(this.home)
+      const before = archive.get("ledger"), problem = archive.absorb(this.home)
+      changed = !["bookmarks", "bookmarkKeep"].includes(action) || archive.get("ledger") !== before
       if (action === "bookmarkKeep") return { problem }
       let added = 0
       if (action === "bookmarkCheck") added = await check(archive, this.readPage, input.older === true)
@@ -195,8 +274,14 @@ export class Control {
       else if (action === "bookmarkFolderDelete") archive.deleteFolder(input.name)
       else if (action === "bookmarkFile") archive.file(String(input.id), input.folder, input.on === true)
       else if (action !== "bookmarks") throw new Notice("Unknown action.")
-      return { ...archive.list(input.filter ?? {}), added, problem }
-    } finally { archive.close() }
+      let library
+      // A mistake in the library's settings shouldn't hide the bookmarks.
+      try { library = this.libraryState(archive) } catch { /* Settings says what is wrong. */ }
+      return { ...archive.list(input.filter ?? {}), added, problem, ...library?.sending ? { library } : {} }
+    } finally {
+      if (changed) this.syncSoon(archive)
+      archive.close()
+    }
   }
 
   async handle(input: any): Promise<any> {
@@ -211,6 +296,7 @@ export class Control {
       if (action === "cancelLogin") this.closeLogin()
       if (action === "loginStatus" || action === "cancelLogin") return { state: this.loginState }
       if (typeof action === "string" && action.startsWith("bookmark")) return await this.bookmarks(input, settings)
+      if (typeof action === "string" && action.startsWith("library")) return await this.library(input)
       const channel = input.channel as Channel
       if (this.env.HOLMES_CHANNELS !== undefined && !["status", "stop", "history"].includes(action))
         throw new Notice("An external channel configuration is active. Open Holmes from Applications to use the panel.")

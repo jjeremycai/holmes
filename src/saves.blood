@@ -4,7 +4,7 @@ namespace holmes
 // disk, so a new session or a second agent cannot start a fresh allowance.
 priv const SAVE_LIMIT: u64 = 3
 priv const SAVE_WINDOW: i64 = 21600000
-// Agents and sync write here. The Bookmarks page moves it into its own archive, which has no limit.
+// The most that one export, or one answer from the hosted library, carries.
 priv const BOOKMARK_CAP: u64 = 500
 
 @derive(std.Json)
@@ -70,7 +70,7 @@ priv fn upsert_bookmark(entries: [BookmarkEntry], move next: BookmarkEntry) -> V
         route: merged.route.clone(), confirmed: merged.confirmed, at: merged.at
     })
     for item in entries {
-        if item.id != merged.id && out.len() < BOOKMARK_CAP {
+        if item.id != merged.id {
             out.push(BookmarkEntry {
                 id: item.id.clone(), url: item.url.clone(), author: item.author.clone(),
                 text: item.text.clone(), interest: item.interest.clone(), kind: item.kind.clone(),
@@ -79,6 +79,18 @@ priv fn upsert_bookmark(entries: [BookmarkEntry], move next: BookmarkEntry) -> V
         }
     }
     out
+}
+
+/// Whether an entry from the hosted library says nothing the one here doesn't.
+priv fn adds_nothing(entries: [BookmarkEntry], next: BookmarkEntry) -> bool {
+    for item in entries {
+        if item.id == next.id {
+            return (next.author.is_empty() || next.author == item.author) && (next.text.is_empty() || next.text == item.text) &&
+                (next.interest.is_empty() || next.interest == item.interest) && (next.kind != "match" || item.kind == "match") &&
+                (!next.confirmed || item.confirmed) && (next.at == 0 || item.at != 0)
+        }
+    }
+    false
 }
 
 priv fn has_bookmark(entries: [BookmarkEntry], id: str) -> bool {
@@ -102,7 +114,7 @@ priv fn all_bookmarks(home: str) -> Vec<BookmarkEntry> needs { std.sys.Fs } fail
         for existing in entries {
             if existing.id == saved.id { seen = true }
         }
-        if !seen && entries.len() < BOOKMARK_CAP {
+        if !seen {
             entries.push(BookmarkEntry {
                 id: saved.id.clone(), url: "https://x.com/i/web/status/${saved.id}",
                 // The slot is taken before X answers, so this alone doesn't mean X saved it.
@@ -249,6 +261,16 @@ priv fn record_bookmark(home: str, args: RecordArgs, r: Routes) -> str
     write_private(std.path.join(home, "bookmarks.json"), std.json.encode(updated))?
     if !updated.is_empty() { push_bookmark_best_effort(home, updated[0]) }
     "Recorded: https://x.com/i/web/status/$id"
+}
+
+test "recording a bookmark never drops an older one" {
+    let entries: Vec<BookmarkEntry> = []
+    for i in 0..600 { entries.push(BookmarkEntry { id: "$i", url: "", text: "note", at: 5 }) }
+    let after = upsert_bookmark(entries, BookmarkEntry { id: "600", url: "" })
+    assert after.len() == 601 && after[0].id == "600" && after[600].id == "599"
+    assert adds_nothing(after, BookmarkEntry { id: "7", url: "", at: 9 })
+    assert !adds_nothing(after, BookmarkEntry { id: "7", url: "", author: "potter" })
+    assert !adds_nothing(after, BookmarkEntry { id: "601", url: "" })
 }
 
 test "an interest must come from the saved text" {

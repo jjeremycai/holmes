@@ -27,4 +27,9 @@ try {
     }
   }
 } catch { /* Do not log request bodies or credential errors. */ }
-finally { control.closeLogin(); await control.stop() }
+finally {
+  control.closeLogin()
+  await control.stop()
+  // A sync may be waiting or under way. Each batch is complete in itself, and the next one goes on from there.
+  process.exit()
+}

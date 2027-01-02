@@ -278,13 +278,13 @@ button:disabled{cursor:default;opacity:.6}
 <button class="secondary" type="button" id="quickSyncLibrary" hidden>Sync library</button>
 </div>
 <details id="libraryDetails"><summary>Hosted bookmarks library (Cloudflare)</summary>
-<p>Push bookmarks Billy saves to your own private Cloudflare Worker and D1 library, or sync them between devices. Bookmarks you import or check from X stay on this device.</p>
+<p>Keep your bookmarks in your own private Cloudflare library, to read them anywhere or share them between computers. With automatic sending on, bookmarks Billy saves go there right away. The rest, and your folders, stay on this device until you upload them.</p>
 <div class="entry"><label for="libraryUrl">Library Worker URL</label>
 <input id="libraryUrl" type="url" maxlength="512" autocomplete="off" placeholder="https://holmes-bookmarks.example.workers.dev"></div>
 <div class="entry"><label for="libraryKey">Library secret key</label>
 <input id="libraryKey" type="password" maxlength="4096" autocomplete="new-password" placeholder="HOLMES_LIBRARY_KEY (at least 16 characters)">
 <small id="libraryEnvNote" hidden>Configured from <code>HOLMES_LIBRARY_URL</code> in the environment.</small></div>
-<label class="checkline"><input type="checkbox" id="libraryAuto" checked> Push new bookmarks automatically</label>
+<label class="checkline"><input type="checkbox" id="libraryAuto" checked> Send new bookmarks automatically</label>
 <div class="actions">
 <button class="secondary" type="button" id="saveLibrary">Save library</button>
 <button class="secondary" type="button" id="genLibraryKey">Generate key</button>
@@ -293,6 +293,17 @@ button:disabled{cursor:default;opacity:.6}
 <button type="button" id="forgetLibrary" hidden>Forget key</button>
 </div>
 <span class="result" id="libraryResult" role="status"></span>
+<div class="sub" id="libraryShare" hidden>
+<p class="notes" id="shareNote"></p>
+<div class="actions">
+<button class="secondary" type="button" id="shareLibrary">Upload bookmarks…</button>
+<button class="secondary" type="button" id="stopLibrary" hidden>Stop sending</button>
+</div>
+<div id="shareConfirm" role="group" aria-labelledby="shareQuestion" hidden>
+<p id="shareQuestion"></p>
+<div class="actions"><button class="secondary" type="button" id="shareYes"></button><button type="button" id="shareNo">Cancel</button></div>
+</div>
+</div>
 </details>
 <details id="syncDetails"><summary>Sync with another Holmes folder</summary>
 <p>When Billy runs on another computer (such as Grok Bot’s cloud Linux machine), export a JSON bundle here to send your choices to Billy, or paste Billy’s <code>holmes export</code> output to bring digests and bookmarks back.</p>
@@ -654,10 +665,71 @@ function applyLibrary(view) {
   if (view.message) feedback(el('#libraryResult'), view.message)
 }
 async function loadLibrary() {
-  try { applyLibrary(await request('library')) }
+  try { applyLibrary(await request('library')); applyShare(await shareState('library')) }
   catch (e) { feedback(el('#libraryResult'), e.message, true) }
 }
-// Move bookmarks into the archive before and after a sync, so its limit never drops one.
+// Without Bun there is no archive to sync, and only what Billy saves goes back and forth.
+const shareState = (action,options) => control(action,options).catch(e => { if (e.status === 503) return {}; throw e })
+const many = n => n.toLocaleString('en-US') + ' bookmark' + (n === 1 ? '' : 's')
+function applyShare(state) {
+  el('#libraryShare').hidden = !state.connected
+  el('#shareConfirm').hidden = true
+  el('#shareLibrary').hidden = state.sending
+  el('#stopLibrary').hidden = !state.sending
+  el('#shareNote').textContent = state.sending
+    ? 'Bookmarks and folders on this device go to ' + state.host + (state.auto ? ' a few seconds after they change.' : ' when you choose Sync now.')
+    : 'Bookmarks from X or imported files, and your folders, aren’t sent to ' + state.host + '.'
+}
+/** Follows a sync that is under way, and says how far it is. */
+async function shareDone(state) {
+  applyShare(state)
+  while (state.running) {
+    const {sent,total,received} = state.progress
+    feedback(el('#libraryResult'), total ? 'Sent ' + sent.toLocaleString('en-US') + ' of ' + total.toLocaleString('en-US') + '…' : received ? 'Received ' + many(received) + '…' : 'Syncing…')
+    await new Promise(r => setTimeout(r,500))
+    state = await shareState('library')
+  }
+  state = state.connected ? await shareState('library',{count:true}) : state
+  applyShare(state)
+  return state
+}
+const shareLeft = state => state.connected && !state.sending && state.waiting
+  ? ' ' + many(state.waiting) + ' here ' + (state.waiting === 1 ? 'isn’t' : 'aren’t') + ' in your library yet.' : ''
+let shareToken = ''
+el('#shareLibrary').onclick = async () => {
+  const status = el('#libraryResult'), button = el('#shareLibrary')
+  button.disabled = true
+  try {
+    // What the library already has is read first, so the number is what will go.
+    const state = await shareDone(await shareState('librarySync'))
+    if (state.problem) throw new Error(state.problem)
+    feedback(status, state.message)
+    shareToken = state.token
+    el('#shareQuestion').textContent = (state.waiting
+      ? 'Upload ' + many(state.waiting) + ' to ' + state.host + '? Their text, links, picture addresses and folders will be stored in your Cloudflare account.'
+      : 'Everything here is already in your library.') +
+      (state.auto ? ' From then on, new bookmarks and folder changes are sent a few seconds after they happen.' : ' From then on, Sync now sends what has changed.')
+    el('#shareYes').textContent = state.waiting ? 'Upload ' + many(state.waiting) : 'Start sending'
+    el('#shareConfirm').hidden = false
+    el('#shareLibrary').hidden = true
+    el('#shareNo').focus()
+  } catch (e) { feedback(status, e.message, true) }
+  button.disabled = false
+}
+el('#shareNo').onclick = () => { el('#shareConfirm').hidden = true; el('#shareLibrary').hidden = false; el('#shareLibrary').focus() }
+el('#shareYes').onclick = async () => {
+  const status = el('#libraryResult')
+  el('#shareConfirm').hidden = true
+  try {
+    const state = await shareDone(await control('libraryUpload',{confirm:shareToken}))
+    feedback(status, state.problem || state.message, !!state.problem)
+  } catch (e) { feedback(status, e.message, true) }
+}
+el('#stopLibrary').onclick = async () => {
+  try { applyShare(await control('libraryStop')); feedback(el('#libraryResult'), 'Nothing more will be sent. What is in your library stays there.') }
+  catch (e) { feedback(el('#libraryResult'), e.message, true) }
+}
+// What agents recorded goes into the archive before and after a sync.
 const keepBookmarks = async () => {
   // Sync and import also work without Bun. The page catches up the next time it opens.
   const {problem} = await control('bookmarkKeep').catch(e => { if (e.status === 503) return {}; throw e })
@@ -667,7 +739,9 @@ async function libraryAction(action) {
   const status = el('#libraryResult')
   feedback(status, 'Working…')
   try {
-    if (action === 'sync') await keepBookmarks()
+    // Whole posts and folders first. What Billy saved then adds to them.
+    const shared = action === 'sync' ? await shareDone(await shareState('librarySync')) : undefined
+    if (shared) feedback(status, 'Working…')
     const view = await request('library', {
       action,
       url: el('#libraryUrl').value.trim(),
@@ -675,7 +749,11 @@ async function libraryAction(action) {
       autoPush: el('#libraryAuto').checked
     })
     applyLibrary(view)
-    if (action === 'sync') { await keepBookmarks(); await loadActivity() }
+    if (shared) {
+      await keepBookmarks()
+      await loadActivity()
+      if (shared.connected) feedback(status, shared.problem || shared.message + shareLeft(shared), !!shared.problem)
+    } else applyShare(await shareState('library'))
   } catch (e) { feedback(status, e.message, true) }
 }
 el('#saveLibrary').onclick = () => libraryAction('save')

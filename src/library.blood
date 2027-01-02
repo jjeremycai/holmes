@@ -202,7 +202,7 @@ priv fn handle_library(fd: std.os.Fd, home: str, write: bool, body: str)
     if req.action == "sync" {
         let local = all_bookmarks(home)?
         for payload in bookmark_batches(local) {
-            let push_res = https_call("$base/api/bookmarks", cfg.key, payload)
+            let push_res = https_call("$base/api/bookmarks?sync=1", cfg.key, payload)
             if push_res.status == 401 || push_res.status == 403 {
                 return respond(fd, "400 Bad Request", "text/plain", "Library rejected the key. Check HOLMES_LIBRARY_KEY.")
             }
@@ -232,12 +232,14 @@ priv fn handle_library(fd: std.os.Fd, home: str, write: bool, body: str)
                 let .Ok(author) = try clean_author(item.author) else { continue }
                 let .Ok(text) = try clean_excerpt(item.text) else { continue }
                 if item.interest.len() > 1024 || item.at < 0 { continue }
-                if !has_bookmark(merged, item.id) { imported += 1 }
-                merged = upsert_bookmark(merged, BookmarkEntry {
+                let next = BookmarkEntry {
                     id: item.id.clone(), url: "https://x.com/i/web/status/${item.id}",
                     author: move author, text: move text, interest: clean(item.interest),
                     kind: item.kind.clone(), route: item.route.clone(), confirmed: item.confirmed, at: item.at
-                })
+                }
+                if adds_nothing(merged, next) { continue }
+                if !has_bookmark(merged, item.id) { imported += 1 }
+                merged = upsert_bookmark(merged, move next)
             }
             write_private(std.path.join(home, "bookmarks.json"), std.json.encode(merged))?
         }
