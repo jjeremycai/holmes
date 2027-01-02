@@ -74,7 +74,8 @@ svg.icon{display:block;flex:none;width:16px;height:16px;fill:none;stroke:current
 .chip[aria-pressed=true],.chip[aria-current]{background:var(--ink);color:#000;box-shadow:none}
 .new{gap:8px}
 @media(min-width:900px){
- main{padding:0 24px}
+ /* Four cards at their widest. Beyond that the posts sit in the middle, as Settings does. */
+ main{justify-self:center;width:100%;max-width:1616px;padding:0 24px}
  #status{left:calc(50% + 120px)}
  .narrow{display:none}
  #folders .chip,.new{position:relative;display:flex;width:100%;max-width:none;height:34px;padding:0 12px;border-radius:8px;font-size:14px;font-weight:400;text-align:left;box-shadow:none}
@@ -471,7 +472,7 @@ let depths=[]
 function spread(cards) {
   // As many as fit at the console's width, or the number chosen while each still has room.
   const fit=least=>Math.max(1,Math.floor((wall.clientWidth+16)/(least+16))), chosen=Number(el('#columns').value)
-  const n=phone.matches||!grid()?1:chosen?Math.min(chosen,fit(220)):fit(280)
+  const n=phone.matches||!grid()?1:Math.min(chosen||4,fit(chosen?220:280))
   wall.classList.toggle('wall',n>1)
   if (n===1) {
     wall.style.height=''

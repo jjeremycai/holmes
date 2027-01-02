@@ -20,7 +20,9 @@ footer{justify-content:space-between;gap:14px}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* One column, in the middle of the space beside the sidebar. */
 main{display:flex;flex-direction:column;width:min(720px,100% - 48px);min-height:100vh;min-height:100svh;margin:0 auto;padding-top:10px}
-h1{margin:0}
+h1{margin:0;font-size:18px;font-weight:600;letter-spacing:-.02em}
+/* Saved choices change how tall the form is, so it appears once they are in. */
+.waiting section{visibility:hidden}
 section{padding:24px 0;scroll-margin-top:8px}
 section+section{border-top:1px solid var(--line)}
 #connections{padding-top:0}
@@ -140,7 +142,11 @@ button:disabled{cursor:default;opacity:.6}
 @FRAME@
 /* Bookmarks sits where its search would be, and Settings stays at the bottom. */
 .page{color:var(--ink)}
-@media(min-width:900px){.pages{flex:1;margin:0}}
+@media(min-width:900px){
+ .pages{flex:1;margin:0}
+ /* The sidebar already shows which page this is. */
+ h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
 @media(max-width:899.98px){body{width:min(720px,92%)}main{flex:0 0 100%;min-height:calc(100svh - 61px)}}
 </style>
 </head>
@@ -149,8 +155,8 @@ button:disabled{cursor:default;opacity:.6}
 <a class="brand" href="/bookmarks" aria-label="Holmes bookmarks">@MARK@</a>
 <nav class="pages" aria-label="Holmes"><a class="page" href="/bookmarks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v17l-7-5z"/></svg>Bookmarks</a><a class="page" href="/" aria-current="page">@SETTINGS@Settings</a></nav>
 </header>
-<main>
-<h1 class="unseen">Settings</h1>
+<main class="waiting">
+<h1>Settings</h1>
 <section id="connections">
 <h2 class="unseen">How Holmes uses X</h2>
 <form aria-label="How Holmes uses X">
@@ -416,7 +422,10 @@ form.querySelector('.reset').onclick = () => {
   render()
 }
 form.onsubmit = event => {event.preventDefault(); sync(true)}
-sync(false)
+const choicesIn = sync(false)
+const reveal = () => el('main').classList.remove('waiting')
+// A slow answer or an error still has to be seen.
+setTimeout(reveal,600)
 const connectors = [
   ['email','Email','',
     [['address','Recipient email','email','you@example.com']],
@@ -794,8 +803,9 @@ async function historyView(){
 el('#activity').ontoggle=()=>{if(el('#activity').open)historyView()}
 el('#reloadInbox').onclick=historyView
 
-update(agentForm,false)
-update(deliveryForm,false).then(refreshControl)
+const deliveryIn = update(deliveryForm,false)
+Promise.allSettled([choicesIn,update(agentForm,false),deliveryIn]).then(reveal)
+deliveryIn.then(refreshControl)
 </script>
 </body>
 </html>"##
