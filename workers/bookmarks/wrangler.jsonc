@@ -2,9 +2,14 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "holmes-bookmarks",
   "main": "./src/index.ts",
-  "compatibility_date": "2027-01-01",
+  "compatibility_date": "2026-12-01",
+  // The library's address. Old versions of it don't get addresses of their own.
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": {
     "enabled": true,
+    // Searches from older versions of Holmes are in the address.
+    "redact_query_string": true,
     "traces": {
       "enabled": true
     }
@@ -16,5 +21,10 @@
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
+  ],
+  // Tries per minute from one address. Change the numbers if another Worker of yours uses them.
+  "ratelimits": [
+    { "name": "LOGIN_LIMIT", "namespace_id": "481501", "simple": { "limit": 10, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "481502", "simple": { "limit": 1000, "period": 60 } }
   ]
 }

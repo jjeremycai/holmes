@@ -26,8 +26,14 @@ export interface WorkerExportedHandler<E = unknown> {
   fetch(request: Request, env: E, ctx: WorkerExecutionContext): Response | Promise<Response>
 }
 
+export interface RateLimit {
+  limit(options: { key: string }): Promise<{ success: boolean }>
+}
+
 export interface Env {
   DB: D1Database
   HOLMES_LIBRARY_KEY?: string
   HOLMES_LIBRARY_TITLE?: string
+  LOGIN_LIMIT?: RateLimit
+  API_LIMIT?: RateLimit
 }

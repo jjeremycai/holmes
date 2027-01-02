@@ -1,0 +1,1104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--local-->
+<title>Bookmarks · Holmes</title>
+<!--hosted-->
+<meta name="robots" content="noindex">
+<title>@TITLE@</title>
+<!--end-->
+<style>
+:root{color-scheme:dark;--bg:#000;--ink:#fafafa;--muted:#a8a8a8;--red:#fc0200;--card:#141414;--raised:#1b1b1b;--strong:#ffffff2b;--ease:cubic-bezier(.22,1,.36,1)}
+*{box-sizing:border-box}
+html{scrollbar-gutter:stable}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+h1,h2,p,ul{margin:0;padding:0}
+button,select,input{font:inherit;color:inherit}
+button,select,a,label{touch-action:manipulation}
+button{cursor:pointer;background:none;border:0;padding:0}
+button:disabled{cursor:default;opacity:.45}
+svg.icon{display:block;flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.muted{color:var(--muted)}
+.error{color:#ff6f66}
+
+@FRAME@
+.tools{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:16px;margin:0 -4px;padding:20px 4px 16px;background:var(--bg)}
+.where{flex:1;display:flex;align-items:baseline;gap:10px;min-width:0;white-space:nowrap}
+.where h2{flex:0 1 auto;overflow:hidden;font-size:15px;font-weight:600;text-overflow:ellipsis}
+#summary{flex:none;color:var(--muted);font-size:13px}
+.controls{flex:none;display:flex;align-items:center;gap:8px;height:36px}
+.search{display:flex;flex:1;align-items:center;gap:10px;min-width:0;height:36px;padding:0 12px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--edge)}
+.search:focus-within{outline:2px solid var(--red)}
+.search svg{color:var(--muted)}
+.search input{flex:1;min-width:0;border:0;outline:0;background:none;appearance:none}
+.search input::placeholder{color:var(--muted);opacity:1}
+.segmented{display:inline-flex;flex:none;gap:2px;padding:2px;border-radius:8px;background:#ffffff0a;box-shadow:0 0 0 1px var(--edge)}
+.segmented button{height:28px;padding:0 10px;border-radius:6px;color:var(--muted);font-size:12px;font-weight:500;transition:background-color .1s var(--ease),color .1s var(--ease)}
+.segmented button:hover{color:var(--ink)}
+.segmented button[aria-pressed=true]{background:#ffffff1f;color:var(--ink)}
+.ghost{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:6px;height:32px;min-width:32px;padding:0 10px;border-radius:8px;font-size:14px;font-weight:500;white-space:nowrap;transition:background-color .1s var(--ease)}
+.ghost:hover,.ghost[aria-expanded=true]{background:var(--soft)}
+.ghost svg{color:var(--muted)}
+.square{padding:0}
+#actions svg{width:18px;height:18px;stroke-width:2.4}
+.pop{position:relative;flex:none;display:inline-flex}
+.sheet{position:absolute;z-index:4;top:calc(100% + 4px);right:0;width:272px;padding:6px;border-radius:14px;background:var(--raised);box-shadow:0 0 0 1px var(--strong),0 16px 40px #000a;font-size:14px;white-space:normal}
+.sheet.left{right:auto;left:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:40px;padding:0 6px}
+.pick{height:28px;width:150px;padding:0 26px 0 9px;border:1px solid var(--strong);border-radius:8px;appearance:none;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8a8a8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.7 8.9 12 16.2l7.3-7.3'/%3E%3C/svg%3E") right 8px center/12px no-repeat;text-overflow:ellipsis;cursor:pointer}
+.tick{appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1px solid #ffffff4d;border-radius:5px;background:var(--card);cursor:pointer}
+.tick:checked{border-color:var(--ink);background:var(--ink)}
+.tick:checked:after{content:"";width:9px;height:5px;border:solid #000;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.item{display:block;width:100%;padding:8px 10px;border-radius:8px;text-align:left}
+.item:hover:not(:disabled),.item:focus-visible{background:var(--soft)}
+.item small{display:block;color:var(--muted);font-size:12px;line-height:1.4}
+.note{padding:8px 10px;color:var(--muted);font-size:12px;line-height:1.45}
+.note a{color:var(--ink);text-underline-offset:3px}
+.sheet form,.sure{display:grid;gap:8px;padding:6px}
+.field{width:100%;height:34px;padding:0 10px;border:1px solid var(--strong);border-radius:8px;background:var(--card);font-size:14px;outline-offset:0}
+.buttons{display:flex;flex-wrap:wrap;gap:8px}
+.button{display:inline-flex;flex:none;align-items:center;height:34px;padding:0 14px;border-radius:999px;background:var(--ink);color:#000;font-size:13px;font-weight:500;text-decoration:none}
+.button:hover:not(:disabled){opacity:.86}
+.quiet{background:var(--soft);color:var(--ink)}
+
+/* One list of folders: rows at the side, or chips in one line that scrolls sideways. */
+.folders{display:flex;flex-direction:column;min-height:0}
+#folders{min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff2b transparent;list-style:none}
+.chip{display:inline-flex;flex:none;align-items:center;gap:6px;max-width:220px;height:30px;padding:0 12px;border-radius:999px;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--edge);transition:background-color .1s var(--ease),color .1s var(--ease)}
+.chip span{overflow:hidden;text-overflow:ellipsis}
+.chip i{flex:none;font-style:normal;font-weight:400;font-variant-numeric:tabular-nums;opacity:.65}
+.chip:hover{color:var(--ink);background:var(--soft)}
+.chip[aria-pressed=true],.chip[aria-current]{background:var(--ink);color:#000;box-shadow:none}
+.new{gap:8px}
+@media(min-width:900px){
+ /* Four cards at their widest. Beyond that the posts sit in the middle, as Settings does. */
+ main{justify-self:center;width:100%;max-width:1616px;padding:0 24px}
+ #status{left:calc(50% + 120px)}
+ .narrow{display:none}
+ #folders .chip,.new{position:relative;display:flex;width:100%;max-width:none;height:34px;padding:0 12px;border-radius:8px;font-size:14px;font-weight:400;text-align:left;box-shadow:none}
+ #folders .chip span{flex:1}
+ #folders .chip i{opacity:.8;font-size:13px}
+ #folders .chip:focus-visible{outline-offset:-2px}
+ #folders .chip[aria-current]{background:var(--soft);color:var(--ink);font-weight:500}
+ #folders .chip[aria-current]:before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--red)}
+ #folders.below{mask-image:linear-gradient(#000 calc(100% - 40px),#0003)}
+ .new{justify-content:flex-start;color:var(--muted)}
+ .new:hover{color:var(--ink)}
+ .new svg{width:14px;height:14px;margin-left:-1px}
+ .folders .pop{flex:none;margin-top:4px}
+}
+@media(max-width:899.98px){
+ main,.tools{display:contents}
+ .find,.controls{position:sticky;top:0;z-index:3;height:auto;padding:16px 0 12px;background:var(--bg)}
+ .find{order:1;flex:1 1 40%;min-width:0;margin-left:-4px;padding-left:4px}
+ .controls{order:2;min-height:64px;margin-right:-4px;padding-right:4px;padding-left:8px}
+ .folders{order:3;flex:0 0 100%;flex-direction:row;align-items:center;gap:6px;min-width:0;min-height:32px}
+ #folders{display:flex;gap:6px;min-width:0;margin:-3px;padding:3px;overflow:auto hidden;scrollbar-width:none}
+ #folders li{flex:none}
+ .new span,.where h2{display:none}
+ .new{padding:0}
+ .where{order:4;flex:0 0 100%;margin:8px 0 12px}
+ .content{order:5;flex:0 0 100%;min-width:0}
+}
+#posts{list-style:none;position:relative}
+.byline{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;line-height:24px;white-space:nowrap}
+.byline>*{flex:none}
+.byline .author{flex:0 1 auto;overflow:hidden;font-weight:500;text-overflow:ellipsis}
+.face{position:relative;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--soft);overflow:hidden;font-size:11px;font-weight:500}
+.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:inherit}
+.mark svg{width:13px;height:13px;fill:currentColor}
+.mark:hover{background:var(--soft)}
+.card{position:relative;min-width:0}
+.open{display:block;width:100%;text-align:left}
+.open:after{content:"";position:absolute;z-index:1;inset:0;border-radius:inherit}
+.open:focus-visible{outline:0}
+.card:has(.open:focus-visible){outline:2px solid #fff;outline-offset:2px}
+.words{display:-webkit-box;overflow:hidden;overflow-wrap:anywhere;white-space:pre-line;-webkit-box-orient:vertical}
+.shot{position:relative;overflow:hidden;background:var(--soft)}
+.shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+/* A picture that X no longer has keeps its space. */
+.lost{display:grid;place-content:center;justify-items:center;gap:6px;padding:10px;color:var(--muted);font-size:12px;text-align:center}
+.badge{position:absolute;bottom:8px;height:24px;border-radius:999px;background:#000a;color:#fff;font-size:12px;font-weight:500;line-height:24px}
+.play{left:8px;width:24px;padding:6px}
+.play svg{display:block;width:12px;height:12px;fill:currentColor}
+.more{right:8px;padding:0 8px}
+
+.grid .card{display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--edge);transition:box-shadow .15s var(--ease)}
+.grid .card:hover{box-shadow:0 0 0 1px #ffffff3d}
+.grid .byline{padding-right:28px}
+.grid .mark{position:absolute;top:12px;right:8px;z-index:1}
+.grid .words{font-size:14px;line-height:21px;-webkit-line-clamp:11}
+.grid .pictured .words{-webkit-line-clamp:4}
+.grid .shot{border-radius:8px}
+.grid .open:empty{margin-bottom:-10px}
+/* Each card is as tall as its post and goes in the shortest column. */
+.wall .card{position:absolute;width:calc((100% - 16px*(var(--n) - 1))/var(--n))}
+.grid:not(.wall){display:grid;gap:12px}
+.ghostly{border-radius:14px;background:#ffffff0d}
+
+.index:not(:empty){border-top:1px solid var(--edge)}
+.index .card{display:grid;grid-template-columns:200px minmax(0,1fr) 48px 92px 32px;gap:16px;align-items:center;height:56px;padding:0 4px 0 8px;border-bottom:1px solid var(--edge)}
+@media(min-width:900px) and (max-width:1160px){.index .card{grid-template-columns:150px minmax(0,1fr) 48px 86px 32px;gap:12px}}
+.index .card:hover{background:#ffffff0a}
+.index .open:after{border-radius:0}
+.index .card:has(.open:focus-visible){outline-offset:-2px}
+.index .byline .when{display:none}
+.index .words{display:block;font-size:14px;white-space:nowrap;text-overflow:ellipsis}
+.index .shot{width:48px;height:38px;border-radius:6px}
+.index .shot .badge,.index .lost span{display:none}
+.index .when{font-size:13px;text-align:right}
+.index .mark{position:relative;z-index:1}
+
+.empty{padding:48px 0;max-width:620px}
+.empty h2{font-size:22px;font-weight:400;line-height:1.4;letter-spacing:-.012em}
+.empty p{margin-top:8px;color:var(--muted)}
+.empty .buttons{margin-top:20px}
+#more{display:flex;margin:32px auto 0}
+.content{min-height:70vh;padding-bottom:80px}
+/* Nothing to add to until the folders are here, and then it is in its place. */
+.waiting .folders .pop{display:none}
+
+/* What just happened, clear of the cards so nothing moves. */
+#status{position:fixed;z-index:5;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;width:max-content;max-width:min(560px,92vw);padding:10px 16px;border-radius:14px;background:var(--raised);box-shadow:0 0 0 1px var(--strong),0 16px 40px #000a;font-size:14px}
+#status:empty{display:none}
+
+dialog{width:calc(100% - 32px);max-width:640px;max-height:calc(100dvh - 32px);padding:24px;border:0;border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--edge),0 18px 44px #000b;color:var(--ink);overflow-y:auto;overscroll-behavior:contain}
+dialog::backdrop{background:#000000b3}
+.close{position:absolute;top:20px;right:14px;display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--muted)}
+.close:hover{background:var(--soft);color:var(--ink)}
+.stack{display:flex;flex-direction:column;gap:16px}
+.stack .byline{padding-right:36px;font-size:14px}
+.stack h2{overflow:hidden;flex:0 1 auto;font-size:15px;font-weight:500;text-overflow:ellipsis}
+.stack .mark{margin:-4px 0 -4px auto}
+.full{font-size:16px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap}
+.full a{color:inherit;text-decoration-color:#ffffff66;text-underline-offset:3px}
+.full a:hover{text-decoration-color:currentColor}
+summary{width:max-content;cursor:pointer;color:var(--muted);font-size:14px}
+details .full{margin-top:10px}
+.cite{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--strong);color:inherit;font-size:14px;line-height:1.4;text-decoration:none}
+.cite:hover{background:var(--soft)}
+.cite span{flex:1;min-width:0;overflow-wrap:anywhere}
+.cite small{display:block;color:var(--muted);font-size:13px}
+.cite svg{color:var(--muted)}
+/* The space is held from the picture's own size before it loads. */
+.frame{position:relative;align-self:center;display:block;width:min(100%,60dvh*var(--shape),var(--wide)*1px);aspect-ratio:var(--shape);border-radius:10px;color:#fff}
+.frame img{object-fit:contain}
+.frame .badge{left:12px;bottom:12px;display:flex;align-items:center;gap:8px;height:32px;padding:0 14px 0 12px;line-height:32px;font-size:13px}
+.frame .badge svg{width:12px;height:12px;fill:currentColor}
+.filing{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-height:112px;overflow-y:auto;margin:-3px;padding:3px}
+.filing .chip{height:28px;font-size:12px}
+.filing form{display:flex;gap:6px}
+.filing .field{width:150px;height:28px;font-size:12px;border-radius:999px;padding:0 12px}
+.end{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+.end .button{margin-left:auto}
+/*hosted*/
+button.page{width:100%;text-align:left}
+.takes{color:var(--muted);font-size:13px}.takes:hover{color:#ff6f66}
+#sureTake{padding:0}
+@media(max-width:899.98px){button.page{width:auto}}
+/*local*/
+#mail{max-width:720px}
+/*end*/
+#ask pre{max-height:38vh}
+.caution{color:var(--muted);font-size:13px}.caution a{color:var(--ink);text-underline-offset:3px}
+#mail iframe{display:block;width:100%;height:min(54vh,560px);border:0;border-radius:10px;background:#fff}
+#mail pre,#ask pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto;background:var(--soft);border-radius:10px;padding:14px;font:13px/1.55 ui-monospace,Menlo,monospace}
+.phone{display:none}
+
+@media(min-width:720.02px) and (max-width:899.98px){
+ .find{flex-basis:55%}.folders{flex:1 1 50%}.where{flex:none;margin:0 0 0 16px}.content{margin-top:16px}
+}
+@media(max-width:720px){
+ .find,.controls{padding-top:12px}.controls{gap:6px;padding-left:6px}
+ .controls>.segmented,.columns{display:none}.phone{display:flex}
+ .search{height:40px}.search input{font-size:16px}
+ .ghost{height:40px;min-width:40px}
+ .folders{min-height:40px}#folders .chip{height:34px}
+ .pick{height:34px;font-size:16px}.item{padding:11px 10px}.field,.filing .field{height:38px;font-size:16px}
+ .segmented button{height:32px;padding:0 14px}
+ .index .card{grid-template-columns:24px minmax(0,1fr) 48px;grid-template-rows:auto auto;gap:0 10px;align-content:center;height:68px;padding:0}
+ .index .byline{display:contents}.index .face{grid-row:1/3}.index .author{grid-area:1/2;line-height:20px}
+ .index .open{grid-area:2/2}.index .words{color:var(--muted);line-height:20px}.index .shot{grid-area:1/3/3/4}
+ .index .when,.index .mark{display:none}
+ dialog{padding:20px 16px}.filing .chip{height:34px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body class="waiting">
+<header class="side">
+<!--local-->
+<a class="brand" href="/bookmarks" aria-current="page" aria-label="Holmes bookmarks">@MARK@</a>
+<!--hosted-->
+<a class="brand" href="/" aria-current="page" aria-label="Holmes bookmarks">@MARK@</a>
+<!--end-->
+<div class="find" role="search" aria-label="Bookmarks"><label class="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.75 10.8a7.05 7.05 0 1 1 14.1 0a7.05 7.05 0 1 1-14.1 0ZM20.6 20.6L15.8 15.8"/></svg>
+<input id="query" type="search" aria-label="Search bookmarks" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Search" aria-keyshortcuts="/"></label></div>
+<nav class="folders" aria-label="Folders">
+<ul id="folders" role="list"></ul>
+<div class="pop"><button class="ghost new" id="addFolder" title="New folder" aria-label="New folder" aria-haspopup="true" aria-expanded="false" aria-controls="folderSheet"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New folder</span></button>
+<div class="sheet left" id="folderSheet" hidden><form id="newFolder"><input class="field" id="folderName" aria-label="Folder name" maxlength="60" autocomplete="off" placeholder="Folder name" required><button class="button">Create folder</button></form><p class="note">Folders stay in Holmes. They don’t change your folders on X.</p></div></div>
+</nav>
+<!--local-->
+<nav class="pages" aria-label="Holmes"><a class="page" href="/">@SETTINGS@Settings</a></nav>
+<!--hosted-->
+<form class="pages" method="post" action="/logout"><button class="page">@LOCK@Lock</button></form>
+<!--end-->
+</header>
+<main>
+<h1 class="unseen">Bookmarks</h1>
+<div class="tools">
+<div class="where"><h2 id="place">All bookmarks</h2><p id="summary" aria-live="polite">Loading…</p></div>
+<div class="controls">
+<div class="segmented" role="group" aria-label="Layout"><button data-layout="grid">Grid</button><button data-layout="index">Index</button></div>
+<div class="pop"><button class="ghost" id="filter" aria-haspopup="true" aria-expanded="false" aria-controls="filterSheet"><span id="filterName">Filter</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.74 8.92L12 16.18L19.26 8.92"/></svg></button>
+<div class="sheet" id="filterSheet" role="group" aria-label="Filter" hidden>
+<label class="row">Order <select class="pick" id="sort"><option value="">Best match</option><option value="added">Newest saved</option><option value="added-old">Oldest saved</option><option value="posted">Newest posts</option><option value="posted-old">Oldest posts</option></select></label>
+<label class="row narrow">Folder <select class="pick" id="folder"></select></label>
+<label class="row columns" id="columnRow">Columns <select class="pick" id="columns"><option value="">Automatic</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+<div class="row phone">Layout <div class="segmented" role="group" aria-label="Layout"><button data-layout="grid">Grid</button><button data-layout="index">Index</button></div></div>
+<label class="row">Only with pictures <input type="checkbox" class="tick" id="pictures"></label>
+<!--hosted-->
+<label class="row">Only interest matches <input type="checkbox" class="tick" id="matches"></label>
+<!--end-->
+</div></div>
+<div class="pop"><button class="ghost square" id="actions" title="More actions" aria-label="More actions" aria-haspopup="true" aria-expanded="false" aria-controls="actionSheet"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 12h0M12 12h0M18.8 12h0"/></svg></button>
+<div class="sheet" id="actionSheet" hidden>
+<div id="choices">
+<!--local-->
+<button class="item" id="askAgent" aria-haspopup="dialog">Get bookmarks from your agent<small>Copy a request, then import its file.</small></button>
+<button class="item" id="check">Check for new bookmarks<small id="checkCost"></small></button>
+<button class="item" id="older">Get older bookmarks<small>Up to 100 more. X bills each one.</small></button>
+<button class="item" id="email"></button>
+<button class="item" id="import">Import from a file</button><input type="file" id="file" accept=".json,application/json" hidden>
+<!--end-->
+<button class="item" id="deleteFolder"></button>
+<!--local-->
+<p class="note" id="source"></p>
+<p class="note" id="online" hidden></p>
+<!--hosted-->
+<p class="note">New bookmarks arrive when Holmes on your computer syncs.</p>
+<!--end-->
+</div>
+<div class="sure" id="sure" hidden><p id="sureText"></p><div class="buttons"><button class="button" id="yesDelete">Delete folder</button><button class="button quiet" id="noDelete">Keep it</button></div></div>
+</div></div>
+</div>
+</div>
+<div class="content">
+<ul id="posts" role="list" aria-label="Bookmarks"></ul>
+<!--local-->
+<div class="empty" id="empty" hidden><h2></h2><p></p><div class="buttons"><button class="button" id="firstCheck">Check X</button><button class="button" id="firstAsk" aria-haspopup="dialog">Get them from your agent</button><button class="button quiet" id="firstImport">Import a file</button><button class="button quiet" id="clear">Clear search and filters</button></div></div>
+<!--hosted-->
+<div class="empty" id="empty" hidden><h2></h2><p></p><div class="buttons"><button class="button quiet" id="clear">Clear search and filters</button></div></div>
+<!--end-->
+<button class="button quiet" id="more" hidden>Show more</button>
+</div>
+</main>
+<div id="status" role="status"></div>
+<dialog id="post" aria-labelledby="postName"><div class="stack">
+<div class="byline"><span class="face" id="postFace" aria-hidden="true"></span><h2 id="postName"></h2><span class="muted" id="postHandle"></span><a class="mark" id="postMark" target="_blank" rel="noopener noreferrer"></a></div>
+<p class="full" id="postText"></p>
+<details id="postOriginal"><summary>Show the original</summary><p class="full"></p></details>
+<div class="stack" id="postLinks"></div>
+<div class="stack" id="postPictures"></div>
+<p class="muted" id="postInterest" hidden></p>
+<div class="filing" id="postFolders" role="group" aria-label="Folders"></div>
+<div class="end"><span class="muted" id="postDates"></span><a class="button" id="postOpen" target="_blank" rel="noopener noreferrer"></a></div>
+<p class="error" id="postStatus" role="status" hidden></p>
+<!--hosted-->
+<div class="end" id="taking"><button class="takes" id="take">Remove from library…</button></div>
+<div class="sure" id="sureTake" hidden><p>Remove this from the online library? It stays in Holmes on your computer, and a sync won’t send it again.</p><div class="buttons"><button class="button" id="yesTake">Remove</button><button class="button quiet" id="noTake">Keep it</button></div></div>
+<!--end-->
+</div><button class="close" aria-label="Close" autofocus><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.4 5.4L18.6 18.6M18.6 5.4L5.4 18.6"/></svg></button></dialog>
+<!--local-->
+<dialog id="ask" aria-labelledby="askTitle"><div class="stack">
+<div class="byline"><h2 id="askTitle">Get bookmarks from your agent</h2></div>
+<p>Paste this to Grok Bot or another agent that can reach X. When it gives you a file, download it and import it here. Holmes can’t start the agent or see its progress.</p>
+<pre id="askText" tabindex="0">@AGENTFILE@</pre>
+<p class="caution">Reading bookmarks through an X plugin can spend your X credits. In a browser, sign in to X yourself first. X says browser automation leads to permanent suspension, and lists no exception for Grok Bot. <a href="@GUIDELINES@" target="_blank" rel="noopener noreferrer">Read X’s guidelines</a></p>
+<div class="buttons"><button class="button" id="copyAsk">Copy request</button><button class="button quiet" id="askImport">Import a file</button></div>
+<p class="muted" id="askStatus" role="status" hidden></p>
+</div><button class="close" aria-label="Close" autofocus><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.4 5.4L18.6 18.6M18.6 5.4L5.4 18.6"/></svg></button></dialog>
+<dialog id="mail" aria-labelledby="mailTitle"><div class="stack">
+<div class="byline"><h2 id="mailTitle"></h2><span class="muted" id="mailTo"></span></div>
+<iframe id="mailFrame" sandbox="" title="Email preview" hidden></iframe><pre id="mailText" tabindex="0" hidden></pre>
+<p class="muted" id="mailStatus" role="status"></p>
+<div class="buttons"><button class="button" id="sendMail"></button><button class="button quiet" id="cancelMail">Cancel</button></div>
+</div><button class="close" aria-label="Close" autofocus><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.4 5.4L18.6 18.6M18.6 5.4L5.4 18.6"/></svg></button></dialog>
+<!--end-->
+<script>
+const el = selector => document.querySelector(selector)
+const all = selector => [...document.querySelectorAll(selector)]
+function make(parent,tag,text,cls) {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (cls) node.className = cls
+  parent.append(node)
+  return node
+}
+// The only markup built here comes from these fixed drawings.
+const DRAWN = {
+  x:'M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z',
+  play:'M5.5 4.2c0-1.4 1.5-2.2 2.7-1.5l12 7.8c1.1.7 1.1 2.3 0 3l-12 7.8c-1.2.7-2.7-.1-2.7-1.5z',
+  out:'M5.84 18.16L17.94 6.06M8.26 5.62L18.38 5.62L18.38 15.74',
+  lost:'M4 5.5h16v13H4zM4 15l4.5-4 4 3.5L15 12l5 4.5M3 3l18 18',
+}
+function draw(parent,name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  if (name==='out'||name==='lost') svg.setAttribute('class','icon')
+  const path = document.createElementNS('http://www.w3.org/2000/svg','path')
+  path.setAttribute('d',DRAWN[name])
+  svg.append(path)
+  parent.append(svg)
+}
+async function control(action,options={}) {
+  const reply = await fetch('/control',{method:'POST',headers:{'X-Holmes':'settings','Content-Type':'application/json'},body:JSON.stringify({action,...options})})
+  //hosted
+  if (reply.status===401) {location.reload();throw new Error('Your session ended. Unlock the library again.')}
+  if (!reply.ok) throw new Error((await reply.json().catch(()=>({}))).error||'The library didn’t answer. Try again.')
+  //end
+  if (!reply.ok) throw new Error(await reply.text())
+  const data = await reply.json()
+  if (data.error) throw new Error(data.error)
+  return data
+}
+const remember = (key,value) => {try{localStorage.setItem('holmes.'+key,value)}catch{}}
+const recall = key => {try{return localStorage.getItem('holmes.'+key)}catch{return null}}
+const count = (n,noun) => n.toLocaleString('en-US')+' '+noun+(n===1?'':'s')
+function day(at) {
+  if (!at) return ''
+  const sameYear = new Date(at).getFullYear()===new Date().getFullYear()
+  return new Date(at).toLocaleDateString('en-US',{month:'short',day:'numeric',...sameYear?{}:{year:'numeric'}})
+}
+function ago(at) {
+  const minutes = Math.max(0,Math.round((Date.now()-at)/60000))
+  return minutes<1?'just now':minutes<60?minutes+'m ago':minutes<1440?Math.round(minutes/60)+'h ago':minutes<10080?Math.round(minutes/1440)+'d ago':day(at)
+}
+const author = item => item.name || (item.handle ? '@'+item.handle : 'Saved link')
+const web = url => /^https?:\/\//.test(url)
+const onX = url => /^https:\/\/(x|twitter)\.com\//.test(url)
+const host = url => {try{return new URL(url).hostname.replace(/^www\./,'')}catch{return ''}}
+// X ends a post that has a picture with a link to that picture.
+const textOf = item => (item.pictures.length&&item.text.replace(/\s*https:\/\/t\.co\/\w+\s*$/,'').trim())||(item.pictures.length&&/^https:\/\/t\.co\/\w+$/.test(item.text.trim())?'':item.text.trim())
+// A card shows the words alone. Its links open with the post.
+const wordsOf = item => textOf(item).replace(/https:\/\/t\.co\/\w+/g,'').replace(/\s*\n\s*/g,'\n').trim()
+/** What a link leads to, in words, when X said. */
+function cite(link) {
+  const post = /^https:\/\/(?:x|twitter)\.com\/(\w+)\/status\/\d+/.exec(link.to)
+  return post ? {title:post[1]==='i'?'Quoted post':'Post by @'+post[1],place:'x.com'} : {title:link.title,place:host(link.to)}
+}
+
+const view = {query:'',folder:null,unfiled:false,pictures:false,sort:''}
+let shown=[], page, turn=0, working=false, loading=false
+//local
+let routes
+//end
+const wall = el('#posts')
+//hosted
+// Older links to this page carried a search.
+view.query=(new URLSearchParams(location.search).get('q')??'').trim().slice(0,500)
+view.matches=new URLSearchParams(location.search).get('kind')==='match'
+el('#query').value=view.query
+el('#matches').checked=view.matches
+//end
+
+let hush
+function say(text,error=false) {
+  clearTimeout(hush)
+  el('#status').textContent=text
+  el('#status').classList.toggle('error',error)
+  if (text&&!error&&!working) hush=setTimeout(()=>say(''),7000)
+}
+
+// Small panels that open from a button and close on Escape or a press elsewhere.
+let opened
+function shut(back) {
+  if (!opened) return
+  const [button,sheet]=opened
+  opened=undefined
+  sheet.hidden=true
+  button.setAttribute('aria-expanded',false)
+  if (back) button.focus()
+}
+function opens(button,sheet,ready=()=>{}) {
+  button.onclick=()=>{
+    const again=opened?.[0]===button
+    shut()
+    if (again) return
+    opened=[button,sheet]
+    sheet.style.translate=''
+    sheet.hidden=false
+    button.setAttribute('aria-expanded',true)
+    ready()
+    const box=sheet.getBoundingClientRect(), room=document.documentElement.clientWidth-10
+    const shift=box.right>room?room-box.right:box.left<10?10-box.left:0
+    const lift=box.bottom>innerHeight-10&&box.top>box.height+40?-box.height-button.offsetHeight-8:0
+    if (shift||lift) sheet.style.translate=shift+'px '+lift+'px'
+  }
+}
+document.addEventListener('pointerdown',e=>{if (opened&&!opened[1].contains(e.target)&&!opened[0].contains(e.target)) shut()})
+document.addEventListener('focusin',e=>{if (opened&&!opened[1].contains(e.target)&&!opened[0].contains(e.target)) shut()})
+
+function face(box,item) {
+  box.replaceChildren(author(item).replace('@','').slice(0,1).toUpperCase())
+  if (!item.avatar) return
+  const img=make(box,'img')
+  img.alt=''
+  img.loading='lazy'
+  img.referrerPolicy='no-referrer'
+  img.onerror=()=>img.remove()
+  img.src=item.avatar
+}
+/** X keeps a smaller copy of each picture for lists. */
+function small(url) {
+  const at=new URL(url)
+  if (at.pathname.startsWith('/media/')) {at.searchParams.set('format','jpg');at.searchParams.set('name','small')}
+  return at.href
+}
+function picture(box,url,alt,lazy) {
+  const img=make(box,'img')
+  img.alt=alt
+  if (lazy) img.loading='lazy'
+  img.decoding='async'
+  img.referrerPolicy='no-referrer'
+  img.onerror=()=>{
+    img.remove()
+    box.classList.add('lost')
+    draw(box,'lost')
+    make(box,'span',alt||'Picture unavailable')
+  }
+  img.src=url
+}
+const shape = p => p.width&&p.height ? p.width/p.height : 0
+function mark(node,item) {
+  const label=onX(item.url)?'Open on X':'Open '+host(item.url)
+  node.href=item.url
+  node.target='_blank'
+  node.rel='noopener noreferrer'
+  node.title=label
+  node.setAttribute('aria-label',label)
+  node.replaceChildren()
+  draw(node,onX(item.url)?'x':'out')
+}
+function card(item) {
+  const first=item.pictures[0], words=wordsOf(item)
+  const box=make(wall,'li','','card'+(first?' pictured':''))
+  box.dataset.id=item.id
+  const by=make(box,'div','','byline')
+  const avatar=make(by,'span','','face')
+  avatar.setAttribute('aria-hidden','true')
+  face(avatar,item)
+  make(by,'span',author(item),'author')
+  const saved=!view.sort.startsWith('posted')&&item.saved, at=saved||item.posted
+  const date=at?(saved?'Saved ':'Posted ')+day(at):''
+  make(by,'span',day(at),'muted when').title=date
+  const open=make(box,'button','','open')
+  open.setAttribute('aria-haspopup','dialog')
+  const link=item.links[0]&&cite(item.links[0])
+  const text=words||(!first?link?.title||'Shared a link':grid()?'':first.alt||'Picture')
+  open.setAttribute('aria-label',author(item)+': '+(text||'picture').slice(0,160))
+  open.onclick=()=>openPost(item.id)
+  if (text) {
+    make(open,'span',text+(item.cut?'…':''),'words'+(words||link?.title?'':' muted'))
+    if (!words&&link?.title&&grid()) make(open,'span',link.place,'muted')
+  }
+  if (first) {
+    const shot=make(box,'div','','shot')
+    // Taller pictures are cropped from the top, where most screenshots start.
+    shot.style.aspectRatio=grid()?Math.min(1.9,Math.max(words?1.5:1.05,shape(first)||1.875)):''
+    picture(shot,small(first.url),first.alt,true)
+    if (first.video) {
+      const play=make(shot,'span','','badge play')
+      play.setAttribute('role','img')
+      play.setAttribute('aria-label','Video')
+      draw(play,'play')
+    }
+    const extra=item.pictures.length-1+item.more
+    if (extra) make(shot,'span','+'+extra,'badge more')
+  } else if (!grid()) make(box,'span')
+  if (!grid()) make(box,'span',day(at),'muted when').title=date
+  mark(make(box,'a','','mark'),item)
+  return box
+}
+const grid = () => wall.classList.contains('grid')
+const phone = matchMedia('(max-width:720px)'), wide = matchMedia('(min-width:900px)')
+let depths=[]
+/** Put each card under the shortest column. Heights are known before pictures load. */
+function spread(cards) {
+  // As many as fit at the console's width, or the number chosen while each still has room.
+  const fit=least=>Math.max(1,Math.floor((wall.clientWidth+16)/(least+16))), chosen=Number(el('#columns').value)
+  const n=phone.matches||!grid()?1:Math.min(chosen||4,fit(chosen?220:280))
+  wall.classList.toggle('wall',n>1)
+  if (n===1) {
+    wall.style.height=''
+    for (const c of wall.children) c.style.left=c.style.top=''
+    return
+  }
+  wall.style.setProperty('--n',n)
+  if (!cards) {cards=[...wall.children];depths=Array(n).fill(0)}
+  const heights=cards.map(c=>c.getBoundingClientRect().height)
+  cards.forEach((c,i)=>{
+    const least=Math.min(...depths), at=depths.findIndex(d=>d-least<2)
+    c.style.left='calc((100% + 16px)/'+n+'*'+at+')'
+    c.style.top=depths[at]+'px'
+    depths[at]+=Math.round(heights[i])+16
+  })
+  wall.style.height=Math.max(0,...depths.map(d=>d-16))+'px'
+}
+let across=0
+new ResizeObserver(([entry])=>{
+  const now=entry.contentRect.width
+  if (now!==across) {across=now;spread()}
+}).observe(wall)
+function drawCards(items,keep) {
+  if (!keep) wall.replaceChildren()
+  wall.removeAttribute('aria-busy')
+  const cards=items.map(card)
+  spread(keep?cards:undefined)
+}
+function placeholders() {
+  wall.setAttribute('aria-busy',true)
+  for (const height of [320,290,120,300,150,330,270,140]) make(wall,'li','','card ghostly').style.height=(grid()?height:56)+'px'
+  spread()
+}
+
+function choose(folder,unfiled) {
+  view.folder=folder
+  view.unfiled=unfiled
+  scrollUp()
+  return load()
+}
+function folderRow(label,n,on,pick) {
+  const node=make(make(el('#folders'),'li'),'button','','chip')
+  make(node,'span',label)
+  make(node,'i',n.toLocaleString('en-US'))
+  node.title=label
+  if (on) node.setAttribute('aria-current',true)
+  node.onclick=async()=>{
+    await pick()
+    // The list was drawn again, so keep the keyboard where it was.
+    el('#folders [aria-current]')?.focus({preventScroll:true})
+  }
+}
+let marked=''
+function drawFolders() {
+  const box=el('#folders'), {scrollLeft,scrollTop}=box, list=el('#folder')
+  box.replaceChildren()
+  list.replaceChildren(new Option('All folders',''),new Option('Unfiled','unfiled'),...page.folders.map(f=>new Option(f.name,'folder:'+f.name)))
+  list.value=view.unfiled?'unfiled':view.folder?'folder:'+view.folder:''
+  folderRow('All',page.total,!view.folder&&!view.unfiled,()=>choose(null,false))
+  folderRow('Unfiled',page.unfiled,view.unfiled,()=>choose(null,true))
+  for (const {name,count:n} of page.folders) folderRow(name,n,view.folder===name,()=>choose(name,false))
+  box.scrollTo(scrollLeft,scrollTop)
+  if (marked!==list.value) {marked=list.value;showMarked()}
+  document.body.classList.remove('waiting')
+  fade()
+}
+/** Show that a long list goes on below. */
+const fade=()=>{const box=el('#folders');box.classList.toggle('below',box.scrollTop+box.clientHeight<box.scrollHeight-2)}
+el('#folders').addEventListener('scroll',fade,{passive:true})
+new ResizeObserver(fade).observe(el('#folders'))
+/** Scroll the folder list alone until the chosen one shows. */
+function showMarked() {
+  const box=el('#folders'), on=box.querySelector('[aria-current]')
+  if (!on) return
+  const a=box.getBoundingClientRect(), b=on.getBoundingClientRect()
+  if (b.left<a.left||b.right>a.right) box.scrollLeft+=b.left-a.left-20
+  if (b.top<a.top||b.bottom>a.bottom) box.scrollTop+=b.top-a.top-34
+}
+/** Keep the order of the tab key the same as the order on screen. The search field never moves. */
+function arrange() {
+  const had=document.activeElement, folders=el('.folders'), pages=el('.pages')
+  shut()
+  if (wide.matches) el('.side').append(folders,pages)
+  else {
+    el('.brand').after(pages)
+    el('.content').before(folders)
+  }
+  if (had!==document.activeElement) had.focus({preventScroll:true})
+  showMarked()
+}
+wide.addEventListener('change',arrange)
+function drawPage() {
+  drawFolders()
+  const place=view.folder??(view.unfiled?'Unfiled':'All bookmarks')
+  el('#place').textContent=el('#place').title=place
+  const narrowed=Number(view.pictures)+Number(!!view.matches), filtered=view.query||view.folder||view.unfiled||narrowed
+  el('#summary').textContent=view.query?page.matches.toLocaleString('en-US')+(page.matches===1?' match':' matches')
+    :filtered?page.matches.toLocaleString('en-US')+' of '+page.total.toLocaleString('en-US')
+    :page.total.toLocaleString('en-US')+' saved'+(page.checked?', last checked '+ago(page.checked):'')
+  el('#filterName').textContent=narrowed?'Filter ('+narrowed+')':'Filter'
+  //local
+  const api=routes?.routes.bookmarks==='api', agent=routes?.routes.bookmarks==='agent', ready=api&&routes.signedIn
+  const cost=page.checked?'X bills each bookmark, author and picture it sends.':'Reads your newest 100. X bills up to about $1.10, plus half a cent per picture.'
+  //end
+  //local
+  const start=['No bookmarks yet.',ready?cost+' Or import them from a JSON file.':agent?'Your agent can read them on X and make a file to import here. Posts it saves for you also appear here.':'Import them from a JSON file, or connect X in Settings.']
+  //hosted
+  const start=['No bookmarks yet.','In Holmes on your computer, open Settings, then Digests and sync, and sync or upload your bookmarks.']
+  //end
+  const [title,text]=!page.total?start
+    :view.query?['Nothing '+(view.folder?'in “'+view.folder+'” ':view.unfiled?'unfiled ':'')+'matches “'+view.query+'”.','Every word has to match the start of a word in the post, its author, its folders or the interest it matched.']
+    :narrowed?[view.pictures?'None of these has a picture.':'None of these matched an interest.','']
+    :view.unfiled?['Every bookmark is in a folder.','']
+    :['Nothing in “'+view.folder+'” yet.','Open a bookmark to file it here.']
+  el('#empty').hidden=page.matches>0
+  el('#empty h2').textContent=title
+  el('#empty p').textContent=text
+  el('#clear').hidden=!view.query&&!narrowed
+  //local
+  el('#firstCheck').hidden=!!page.total||!ready
+  el('#firstImport').hidden=!!page.total
+  el('#firstAsk').hidden=!!page.total||!agent
+  el('#firstImport').classList.toggle('quiet',ready||agent)
+  //end
+  el('#more').hidden=shown.length>=page.matches
+
+  //local
+  el('#askAgent').hidden=!agent
+  el('#check').hidden=agent
+  el('#check').disabled=!ready
+  el('#checkCost').textContent=ready?cost:''
+  el('#older').hidden=!ready||!page.older
+  el('#email').textContent=page.fresh?'Email me '+count(page.fresh,'new bookmark'):'Email me new bookmarks'
+  el('#email').disabled=!page.fresh
+  //end
+  el('#deleteFolder').hidden=!view.folder
+  el('#deleteFolder').textContent='Delete “'+view.folder+'”…'
+  //hosted
+  el('#actions').hidden=!view.folder
+  //local
+  const source=el('#source')
+  source.hidden=ready||!routes
+  source.replaceChildren(api?'To check X from here, connect it in ':'Bookmarks are set to '+(agent?'Agent':'Browser')+', so Holmes doesn’t call the X API here. '+(agent?'Change that in ':'Choose API in '))
+  make(source,'a','Settings').href='/'
+  source.append('.')
+  const online=el('#online'), library=page.library
+  online.hidden=!library
+  online.textContent=library?(library.problem||(library.auto?'Changes here are sent to your online library at '+library.host+'.':'Changes here go to '+library.host+' when you choose Sync library in Settings.')):''
+  //end
+}
+async function load(more=false) {
+  const mine=++turn
+  const filter={...view,offset:more?shown.length:0}
+  loading=true
+  try {
+    const data=await control('bookmarks',{filter})
+    if (mine!==turn) return
+    page=data
+    // The folder can be gone if another tab deleted it.
+    if (view.folder&&!page.folders.some(f=>f.name===view.folder)) {view.folder=null;return load()}
+    shown=more?[...shown,...data.items]:data.items
+    drawCards(data.items,more)
+    drawPage()
+    if (data.problem) say(data.problem,true)
+  } catch(e) {
+    if (mine!==turn) return
+    say(e.message,true)
+    if (!page) {wall.replaceChildren();spread();el('#summary').textContent=''}
+  } finally {if (mine===turn) loading=false}
+}
+// Brings in the next bookmarks as the end of the list comes near. They are already on this device.
+new IntersectionObserver(([entry])=>{if (entry.isIntersecting&&!loading) load(true)},{rootMargin:'900px'}).observe(el('#more'))
+el('#more').onclick=async()=>{
+  const from=shown.length
+  if (!loading) await load(true)
+  wall.children[from]?.querySelector('.open').focus()
+}
+async function work(note,task) {
+  if (working) return say('Holmes is still working on the last thing you asked for.')
+  working=true
+  say(note)
+  let text, failed=false
+  try {text=await task()}
+  catch(e) {text=e.message;failed=true}
+  working=false
+  say(text||'',failed)
+}
+
+let typing
+function sortChoice() {
+  const best=el('#sort option')
+  best.hidden=best.disabled=!view.query
+  el('#sort').value=view.sort||(view.query?'':'added')
+}
+el('#query').oninput=()=>{
+  clearTimeout(typing)
+  typing=setTimeout(()=>{view.query=el('#query').value.trim();sortChoice();scrollUp();load()},140)
+}
+/** A new search starts from its first result. */
+function scrollUp() {
+  const first=wide.matches?el('.content'):el('.folders')
+  const top=first.getBoundingClientRect().top+scrollY-el(wide.matches?'.tools':'.controls').offsetHeight
+  if (scrollY>top) scrollTo(0,top)
+}
+opens(el('#filter'),el('#filterSheet'))
+el('#sort').onchange=()=>{view.sort=el('#sort').value;load()}
+el('#folder').onchange=e=>{const to=e.target.value;choose(to.startsWith('folder:')?to.slice(7):null,to==='unfiled')}
+el('#pictures').onchange=()=>{view.pictures=el('#pictures').checked;load()}
+//hosted
+el('#matches').onchange=()=>{view.matches=el('#matches').checked;load()}
+//end
+el('#clear').onclick=async()=>{
+  view.query=el('#query').value='';view.pictures=el('#pictures').checked=false
+  //hosted
+  view.matches=el('#matches').checked=false
+  //end
+  sortChoice()
+  await load()
+  el('#query').focus()
+}
+function layout(kind) {
+  wall.className=kind
+  for (const button of all('[data-layout]')) button.setAttribute('aria-pressed',button.dataset.layout===kind)
+  el('#columnRow').hidden=kind!=='grid'
+  remember('layout',kind)
+}
+for (const button of all('[data-layout]')) button.onclick=()=>{layout(button.dataset.layout);drawCards(shown)}
+el('#columns').onchange=()=>{remember('columns',el('#columns').value);spread()}
+document.addEventListener('keydown',e=>{
+  if (e.key==='Escape'&&opened) return shut(true)
+  if (e.key!=='/'||e.metaKey||e.ctrlKey||e.altKey||el('dialog[open]')||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return
+  e.preventDefault()
+  el('#query').focus()
+  el('#query').select()
+})
+
+function sure(asking) {
+  el('#sure').hidden=!asking
+  el('#choices').hidden=asking
+}
+opens(el('#actions'),el('#actionSheet'),()=>sure(false))
+opens(el('#addFolder'),el('#folderSheet'),()=>{el('#folderName').value='';el('#folderName').focus({preventScroll:true})})
+el('#newFolder').onsubmit=e=>{
+  e.preventDefault()
+  const name=el('#folderName').value
+  shut(true)
+  work('',async()=>{
+    await control('bookmarkFolder',{name})
+    await load()
+    return 'Folder created. Open a bookmark to file it there.'
+  })
+}
+el('#deleteFolder').onclick=()=>{
+  el('#sureText').textContent='Delete “'+view.folder+'”? Its bookmarks stay here.'
+  sure(true)
+  el('#noDelete').focus({preventScroll:true})
+}
+el('#noDelete').onclick=()=>{sure(false);el('#deleteFolder').focus()}
+el('#yesDelete').onclick=()=>{
+  const name=view.folder
+  shut(true)
+  work('',async()=>{
+    await control('bookmarkFolderDelete',{name})
+    await choose(null,false)
+    return 'Folder deleted.'
+  })
+}
+//local
+const checkX=()=>{
+  shut(true)
+  work('Checking X. This can take up to a minute, and search waits for it.',async()=>{
+    const data=await control('bookmarkCheck')
+    await load()
+    return data.added?'Added '+count(data.added,'bookmark')+'.':'Nothing new.'
+  })
+}
+el('#check').onclick=el('#firstCheck').onclick=checkX
+el('#older').onclick=()=>{
+  shut(true)
+  work('Reading older bookmarks from X…',async()=>{
+    const data=await control('bookmarkCheck',{older:true})
+    await load()
+    return data.added?'Added '+count(data.added,'older bookmark')+', at the end of the list.':'X has no older bookmarks to send.'
+  })
+}
+
+//end
+const dialog=el('#post')
+let current, filed
+/** Text whose links can be followed. X's short links read as where they go. */
+function linked(box,text,links) {
+  box.replaceChildren()
+  text.split(/(https?:\/\/[^\s)\]"”]+)/).forEach((part,i)=>{
+    if (!(i%2)) return box.append(part)
+    const known=links.find(l=>l.url===part)
+    const a=make(box,'a',(known?known.shown||known.to:part).replace(/^https?:\/\//,''))
+    a.href=known&&web(known.to)?known.to:part
+    a.target='_blank'
+    a.rel='noopener noreferrer'
+  })
+}
+async function openPost(id) {
+  try {current=await control('bookmarkOpen',{id})}
+  catch(e) {return say(e.message,true)}
+  filed=false
+  face(el('#postFace'),current)
+  el('#postName').textContent=author(current)
+  el('#postHandle').textContent=current.name&&current.handle?'@'+current.handle:''
+  mark(el('#postMark'),current)
+  let text=textOf(current)
+  el('#postLinks').replaceChildren()
+  for (const link of current.links.filter(l=>web(l.to)&&cite(l).title)) {
+    const {title,place}=cite(link)
+    // A link at the end is the one the post is about, so the box replaces it.
+    if (text.endsWith(link.url)) text=text.slice(0,-link.url.length).trim()
+    const box=make(el('#postLinks'),'a','','cite')
+    box.href=link.to
+    box.target='_blank'
+    box.rel='noopener noreferrer'
+    const words=make(box,'span',title)
+    make(words,'small',place)
+    draw(box,'out')
+  }
+  el('#postLinks').hidden=!el('#postLinks').children.length
+  linked(el('#postText'),text,current.links)
+  el('#postText').hidden=!text
+  const original=current.original&&current.original!==current.text
+  el('#postOriginal').hidden=!original
+  el('#postOriginal').open=false
+  if (original) linked(el('#postOriginal .full'),current.original,current.links)
+  const frames=el('#postPictures')
+  frames.replaceChildren()
+  frames.hidden=!current.pictures.length
+  for (const p of current.pictures) {
+    const frame=make(frames,p.video?'a':'div','','shot frame')
+    frame.style.setProperty('--shape',shape(p)||1.6)
+    frame.style.setProperty('--wide',p.width||1200)
+    picture(frame,p.url,p.alt)
+    if (p.video) {
+      frame.href=current.url
+      frame.target='_blank'
+      frame.rel='noopener noreferrer'
+      const play=make(frame,'span','','badge')
+      draw(play,'play')
+      play.append(onX(current.url)?'Play on X':'Play')
+    }
+  }
+  const dates=[current.posted?'Posted '+day(current.posted):'',current.saved?'saved '+day(current.saved):''].filter(Boolean).join(', ')
+  el('#postDates').textContent=dates.charAt(0).toUpperCase()+dates.slice(1)
+  el('#postOpen').href=current.url
+  el('#postOpen').textContent=onX(current.url)?'Open on X':'Open '+host(current.url)
+  el('#postInterest').hidden=!current.interest
+  el('#postInterest').textContent='Saved for your interest in “'+current.interest+'”'
+  trouble('')
+  //hosted
+  taking(false)
+  //end
+  drawFiling()
+  dialog.showModal()
+  dialog.scrollTop=0
+}
+function trouble(text) {
+  el('#postStatus').textContent=text
+  el('#postStatus').hidden=!text
+}
+function drawFiling(focus) {
+  const box=el('#postFolders')
+  box.replaceChildren()
+  for (const {name} of page.folders) {
+    const node=make(box,'button',name,'chip')
+    node.setAttribute('aria-pressed',current.folders.includes(name))
+    node.onclick=()=>file(name,!current.folders.includes(name))
+    if (name===focus) node.focus()
+  }
+  const add=make(box,'button',page.folders.length?'+ New folder':'+ Add to a folder','chip')
+  add.onclick=()=>{
+    const form=document.createElement('form')
+    const name=make(form,'input','','field')
+    name.maxLength=60
+    name.required=true
+    name.placeholder='Folder name'
+    name.setAttribute('aria-label','Folder name')
+    make(form,'button','Add','chip')
+    form.onsubmit=e=>{e.preventDefault();create(name.value.trim().replace(/\s+/g,' '))}
+    form.onkeydown=e=>{if (e.key==='Escape') {e.preventDefault();drawFiling();box.lastChild.focus()}}
+    add.replaceWith(form)
+    name.focus()
+  }
+}
+async function file(name,on) {
+  trouble('')
+  try {
+    page=await control('bookmarkFile',{id:current.id,folder:name,on,filter:view})
+    current=await control('bookmarkOpen',{id:current.id})
+    filed=true
+    if (current.folders.includes(name)!==on) trouble('A bookmark can be in 20 folders at most.')
+  } catch(e) {trouble(e.message)}
+  drawFiling(name)
+}
+async function create(name) {
+  const known=page.folders.find(f=>f.name.toLowerCase()===name.toLowerCase())
+  try {
+    if (!known) page=await control('bookmarkFolder',{name,filter:view})
+    filed=true
+    await file(known?.name??name,true)
+  } catch(e) {trouble(e.message)}
+}
+//hosted
+function taking(asking) {
+  el('#taking').hidden=asking
+  el('#sureTake').hidden=!asking
+}
+el('#take').onclick=()=>{taking(true);el('#noTake').focus()}
+el('#noTake').onclick=()=>{taking(false);el('#take').focus()}
+el('#yesTake').onclick=async()=>{
+  try {
+    await control('bookmarkRemove',{id:current.id})
+    filed=true
+    dialog.close()
+    say('Removed from the library.')
+  } catch(e) {trouble(e.message)}
+}
+//end
+dialog.onclose=async()=>{
+  const id=current.id, at=shown.length
+  if (filed) {
+    await load()
+    // Keep the place in a long list.
+    while (shown.length<at&&shown.length<page.matches) await load(true)
+  }
+  const box=[...wall.children].find(c=>c.dataset.id===id)
+  ;(box?.querySelector('.open')??el('#folders [aria-current]')??el('#query')).focus({preventScroll:true})
+}
+for (const box of all('dialog')) {
+  box.querySelector('.close').onclick=()=>box.close()
+  box.onclick=e=>{
+    const r=box.getBoundingClientRect()
+    if (e.target===box&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)) box.close()
+  }
+}
+
+//local
+// Large files go over in pieces, because one request holds at most 128 KB.
+const FIELDS=['id','tweetId','url','authorHandle','authorName','authorAvatar','postedAt','archivedAt','firstArchivedAt','addedAt','savedAt','folders']
+const cut=(value,limit)=>typeof value==='string'?value.slice(0,limit):undefined
+function slim(entry) {
+  const out={}
+  if (!entry||typeof entry!=='object') return out
+  for (const key of FIELDS) if (entry[key]!==undefined) out[key]=entry[key]
+  out.text=cut(entry.text,30000)
+  if (entry.originalText!==entry.text) out.originalText=cut(entry.originalText,30000)
+  if (Array.isArray(entry.images)) out.images=entry.images.slice(0,20).map(i=>({url:i?.url,type:i?.type,width:i?.width,height:i?.height,description:cut(i?.description,1000)}))
+  if (Array.isArray(entry.entities?.urls)) out.entities={urls:entry.entities.urls.slice(0,20).map(u=>({url:cut(u?.url,100),expanded_url:cut(u?.expanded_url,1000),display_url:cut(u?.display_url,200),title:cut(u?.title,200),media_key:cut(u?.media_key,50)}))}
+  return out
+}
+el('#import').onclick=el('#firstImport').onclick=()=>{shut(true);el('#file').click()}
+function askNote(text) {
+  el('#askStatus').textContent=text
+  el('#askStatus').hidden=!text
+}
+el('#askAgent').onclick=el('#firstAsk').onclick=()=>{shut(true);askNote('');el('#ask').showModal()}
+el('#askImport').onclick=()=>{el('#ask').close();el('#file').click()}
+el('#copyAsk').onclick=async()=>{
+  try {
+    await navigator.clipboard.writeText(el('#askText').textContent)
+    askNote('Copied.')
+  } catch {
+    getSelection().selectAllChildren(el('#askText'))
+    askNote('Couldn’t copy. The request is selected, so copy it from there.')
+  }
+}
+el('#file').onchange=()=>{
+  const chosen=el('#file').files[0]
+  el('#file').value=''
+  if (chosen) work('Importing…',()=>importFile(chosen))
+}
+async function importFile(chosen) {
+  if (chosen.size>100*1024*1024) throw new Error('Choose a file under 100 MB.')
+  let data
+  try {data=JSON.parse(await chosen.text())} catch {throw new Error('That file isn’t JSON.')}
+  const entries=Array.isArray(data)?data:data?.bookmarks
+  if (!Array.isArray(entries)) throw new Error('That file has no list of bookmarks.')
+  const names=(Array.isArray(data.folders)?data.folders:[]).map(f=>typeof f==='string'?f:f?.name).filter(n=>typeof n==='string'&&n.trim()&&n.trim().length<=60).slice(0,500)
+  // With no saved dates to sort by, the file's own order is kept.
+  const ordered=!entries.some(e=>e?.archivedAt??e?.firstArchivedAt??e?.addedAt??e?.savedAt)
+  const encoder=new TextEncoder()
+  let last, added=0, skipped=0, batch=[], size=0, done=0
+  const send=async folders=>{
+    if (!batch.length&&!folders) return
+    const result=await control('bookmarkImport',{items:batch,ordered,after:last,...folders?{folders}:{}})
+    last=result.last;added+=result.added;skipped+=result.skipped;done+=batch.length
+    batch=[];size=0
+    say('Importing… '+done.toLocaleString('en-US')+' of '+entries.length.toLocaleString('en-US'))
+  }
+  try {
+    if (names.length) await send(names)
+    for (const entry of entries) {
+      const item=slim(entry), bytes=encoder.encode(JSON.stringify(item)).length+1
+      if (bytes>110000) {skipped++;done++;continue}
+      if (size+bytes>110000||batch.length>=500) await send()
+      batch.push(item);size+=bytes
+    }
+    await send()
+  } catch(e) {
+    await load()
+    throw new Error('Stopped after '+done.toLocaleString('en-US')+' of '+entries.length.toLocaleString('en-US')+'. '+e.message+' You can import the file again.')
+  }
+  await load()
+  const same=entries.length-added-skipped
+  return 'Imported '+count(added,'bookmark')+'.'+(same?' '+same.toLocaleString('en-US')+' already here.':'')+(skipped?' '+skipped.toLocaleString('en-US')+' could not be read.':'')+(data.complete===false?' The file says some are missing.':'')
+}
+
+const mail=el('#mail')
+let token
+el('#email').onclick=()=>{
+  shut(true)
+  work('',async()=>{
+    const data=await control('bookmarkPreview')
+    token=data.token
+    el('#mailTitle').textContent=data.subject
+    el('#mailTo').textContent='To '+data.to+(data.agent?' · your agent sends it from Gmail':'')
+    el('#mailFrame').hidden=!data.html
+    el('#mailFrame').srcdoc=data.html||''
+    el('#mailText').hidden=!data.text
+    el('#mailText').textContent=data.text||''
+    el('#sendMail').textContent=data.agent?'Leave it for your agent':'Send this email'
+    el('#sendMail').hidden=false
+    mailNote('')
+    mail.showModal()
+  })
+}
+function mailNote(text,error=false) {
+  el('#mailStatus').textContent=text
+  el('#mailStatus').className=error?'error':'muted'
+  el('#mailStatus').hidden=!text
+}
+el('#cancelMail').onclick=()=>mail.close()
+el('#sendMail').onclick=async()=>{
+  const button=el('#sendMail')
+  button.disabled=true
+  mailNote('Working…')
+  try {
+    const result=await control('bookmarkEmail',{confirm:token})
+    mail.close()
+    say(result.status==='accepted'?'Your email provider accepted the email.':'The email is waiting for your agent. Delivery history in Settings shows what the agent reports.')
+    await load()
+  } catch(e) {
+    button.hidden=true
+    mailNote(e.message,true)
+  } finally {button.disabled=false}
+}
+
+//end
+el('#columns').value=['2','3','4'].includes(recall('columns'))?recall('columns'):''
+arrange()
+layout(recall('layout')==='index'?'index':'grid')
+sortChoice()
+placeholders()
+//local
+fetch('/routes').then(r=>r.ok?r.json():undefined).then(r=>{routes=r}).catch(()=>{}).finally(()=>load())
+//hosted
+load()
+//end
+</script>
+</body>
+</html>

@@ -1,41 +1,15 @@
 import { Database } from "bun:sqlite"
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import {
+  asCard, type Bookmark, type Filter, folderKey, folderName, folderNames, isId, isWeb, type Link, link, type Listed, MOST_FILED,
+  MOST_FOLDERS, Notice, PAGE, plain, readQuery, size, text, time, xImage,
+} from "../../workers/bookmarks/src/post.ts"
 
-/** An error whose words are safe to show in the panel. */
-export class Notice extends Error {}
-
-/** Width and height are 0 when the source didn't say. */
-export type Picture = { url: string; alt: string; video: boolean; width: number; height: number }
-/** Where one of X's t.co links in a post goes. */
-export type Link = { url: string; to: string; shown: string; title: string }
-export type Bookmark = {
-  id: string
-  url: string
-  text: string
-  /** The text before translation, when an imported file has one. */
-  original: string
-  handle: string
-  name: string
-  avatar: string
-  posted: number | null
-  saved: number | null
-  pictures: Picture[]
-  links: Link[]
-  folders: string[]
-  /** The words from the user's interests an agent matched it to. */
-  interest: string
-}
-export type Listed = Bookmark & { cut: boolean; more: number }
+export { type Bookmark, folderName, Notice, PAGE }
 type Row = Omit<Bookmark, "pictures" | "links" | "folders"> & { pictures: string; links: string; folders: string | null }
 type Incoming = Omit<Bookmark, "saved" | "interest"> & { saved?: number | null }
 
-export const PAGE = 48
-const CARD_TEXT = 700
-// The panel reads at most 1 MiB at a time. These keep a full page of cards under it.
-const CARD_PICTURES = 4
-const MOST_FOLDERS = 500
-const MOST_FILED = 20
 const SORTS = {
   added: "p.rank DESC",
   "added-old": "p.rank ASC",
@@ -43,55 +17,23 @@ const SORTS = {
   "posted-old": "p.posted IS NULL, p.posted ASC",
 } as const
 export type Sort = keyof typeof SORTS
-export type Filter = {
-  query?: string
-  folder?: string
-  unfiled?: boolean
-  pictures?: boolean
-  sort?: string
-  offset?: number
-}
-
-const folderKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ")
 // Names are joined with a character that folder names cannot contain.
 const SPLIT = "\u001f"
 const FOLDERS = `(SELECT group_concat(name, char(31)) FROM (SELECT f.name FROM filed JOIN folders f ON f.key = filed.folder
   WHERE filed.post = p.id ORDER BY f.name COLLATE NOCASE))`
 const COLUMNS = `p.id,p.url,p.text,p.handle,p.name,p.avatar,p.posted,p.saved,p.pictures,p.original,p.links,p.interest,${FOLDERS} AS folders`
 
-const text = (value: unknown, limit: number) =>
-  typeof value === "string" ? value.replace(/[\u0000-\u0008\u000b-\u001f]/g, " ").trim().slice(0, limit) : ""
-const time = (value: unknown) => {
-  const at = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Date.parse(value) : NaN
-  return Number.isFinite(at) && at > 0 ? Math.trunc(at) : null
-}
-// X's own image host is the only one the Bookmarks page is allowed to load.
-const xImage = (value: unknown) =>
-  typeof value === "string" && value.length <= 500 && /^https:\/\/pbs\.twimg\.com\/[^\s"'<>]+$/.test(value) ? value : ""
 const unescape = (value: string) =>
   value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&")
-const side = (value: unknown) => (Number.isInteger(value) && (value as number) > 1 && (value as number) <= 20000 ? value as number : 0)
-/** Both sides, or neither, so the page never works out a shape from half of one. */
-const size = (media: any) => {
-  const width = side(media?.width), height = side(media?.height)
-  return width && height ? { width, height } : { width: 0, height: 0 }
-}
 /** X lists a post's links here. The ones for its own pictures are left out. */
 const linksIn = (...entities: any[]): Link[] => {
   const found = new Map<string, Link>()
   for (const entry of entities.flatMap((e) => (Array.isArray(e?.urls) ? e.urls : []))) {
-    const url = text(entry?.url, 100), to = text(entry?.expanded_url, 1000)
-    if (!/^https:\/\/t\.co\/\w+$/.test(url) || !/^https?:\/\/[^\s"'<>]+$/.test(to)) continue
-    if (entry.media_key || /^https:\/\/(x|twitter)\.com\/[^?#]+\/(photo|video)\/\d+$/.test(to)) continue
-    found.set(url, { url, to, shown: text(entry.display_url, 200), title: unescape(text(entry.title, 200)) })
+    const known = link(entry?.url, entry?.expanded_url, entry?.display_url, entry?.title)
+    if (!known || entry.media_key || /^https:\/\/(x|twitter)\.com\/[^?#]+\/(photo|video)\/\d+$/.test(known.to)) continue
+    found.set(known.url, { ...known, title: unescape(known.title) })
   }
   return [...found.values()].slice(0, 20)
-}
-
-export function folderName(value: unknown) {
-  const name = text(value, 200).replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim()
-  if (!name || name.length > 60) throw new Notice("Use a folder name of 1 to 60 characters.")
-  return name
 }
 
 /** One page of X's answer, in the shape the archive keeps. */
@@ -131,7 +73,7 @@ export function fromX(body: string): { items: Incoming[]; next: string } {
 export function fromFile(value: any): Incoming | undefined {
   const id = text(String(value?.id ?? value?.tweetId ?? ""), 80)
   const url = text(value?.url, 1000) || (/^\d{1,19}$/.test(id) ? `https://x.com/i/web/status/${id}` : "")
-  if (!/^[\w:.-]{1,80}$/.test(id) || !/^https:\/\/[^\s"'<>]+$/.test(url)) return
+  if (!isId(id) || !isWeb(url)) return
   return {
     id,
     url,
@@ -148,9 +90,7 @@ export function fromFile(value: any): Incoming | undefined {
       return source ? [{ url: source, alt: text(image.description, 1000), video, ...size(image) }] : []
     }),
     links: linksIn(value.entities),
-    folders: (Array.isArray(value.folders) ? value.folders : []).slice(0, MOST_FILED).flatMap((name: unknown) => {
-      try { return [folderName(name)] } catch { return [] }
-    }),
+    folders: folderNames(value.folders, MOST_FILED),
   }
 }
 
@@ -190,21 +130,9 @@ function fromLedger(entry: any, now: number): Incoming {
   }
 }
 
-// Letters the index keeps apart from the plain ones people type.
-const PLAIN: Record<string, string> = { ł: "l", ø: "o", đ: "d", ħ: "h", ı: "i", ß: "ss", æ: "ae", œ: "oe" }
-const plain = (value: string) => value.toLowerCase().replace(/[łøđħıßæœ]/g, (letter) => PLAIN[letter]!)
-
-/** Every word must match the start of a word in the post, its author or its folders. */
-function matchWords(query: string) {
-  const words = [...new Set(plain(query).match(/[\p{L}\p{N}_]+/gu) ?? [])]
-  return words.map((word) => `"${word}"*`).join(" AND ")
-}
-// The index splits on spaces, which these languages don't use between words.
-const UNSPACED = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/
-
 /** The user's bookmarks, kept and searched on this device. */
 export class Archive {
-  private db: Database
+  readonly db: Database
   constructor(home: string) {
     const dir = join(home, "bookmarks")
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -223,6 +151,7 @@ export class Archive {
       CREATE TABLE IF NOT EXISTS folders (key TEXT PRIMARY KEY, name TEXT);
       CREATE TABLE IF NOT EXISTS filed (post TEXT, folder TEXT, PRIMARY KEY (post, folder));
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS synced (post TEXT PRIMARY KEY, mark TEXT, folders TEXT, removed INTEGER);
       CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
         text, handle, name, folders,
         tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3 4'
@@ -252,14 +181,14 @@ export class Archive {
   }
 
   /** The index shares row numbers with posts, so replacing one entry doesn't scan the rest. */
-  private index(id: string) {
+  index(id: string) {
     const row = this.db.query<{ n: number; text: string; handle: string; name: string; folders: string | null }, [string]>(
       `SELECT p.rowid AS n,p.text||' '||p.original||' '||p.interest AS text,p.handle,p.name,${FOLDERS} AS folders FROM posts p WHERE p.id=?`).get(id)!
     this.db.run("DELETE FROM search WHERE rowid=?", [row.n])
     this.db.run("INSERT INTO search(rowid,text,handle,name,folders) VALUES(?,?,?,?,?)",
       [row.n, plain(row.text), plain(row.handle), plain(row.name), plain((row.folders ?? "").replaceAll(SPLIT, " "))])
   }
-  private addFolder(name: string) {
+  addFolder(name: string) {
     const key = folderKey(name)
     if (!this.db.query("SELECT 1 FROM folders WHERE key=?").get(key) &&
         this.db.query<{ n: number }, []>("SELECT count(*) AS n FROM folders").get()!.n >= MOST_FOLDERS)
@@ -374,7 +303,7 @@ export class Archive {
     }
   }
 
-  private put(id: string, key: string) {
+  put(id: string, key: string) {
     const filed = this.db.query<{ n: number }, [string]>("SELECT count(*) AS n FROM filed WHERE post=?").get(id)!.n
     if (filed >= MOST_FILED) return
     this.db.run("INSERT OR IGNORE INTO filed VALUES(?,?)", [id, key])
@@ -391,26 +320,22 @@ export class Archive {
   list(filter: Filter) {
     const where: string[] = []
     const binds: (string | number)[] = []
-    const query = text(filter.query, 500)
     const sort: string = Object.hasOwn(SORTS, filter.sort ?? "") ? SORTS[filter.sort as Sort] : SORTS.added
     let from = "FROM posts p"
     let order = sort
-    const link = /^(?:https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/\S*\/status\/)?(\d{5,19})(?:[/?#]\S*)?$/i.exec(query)
-    const words = matchWords(query)
-    if (link && this.has(link[1]!)) {
+    const { id, words, parts } = readQuery(filter.query)
+    if (id && this.has(id)) {
       where.push("p.id=?")
-      binds.push(link[1]!)
-    } else if (query && (UNSPACED.test(query) || !words)) {
-      for (const word of query.toLowerCase().split(/\s+/)) {
-        where.push(`instr(lower(p.text||' '||p.original||' '||p.interest||' '||p.handle||' '||p.name||' '||ifnull(${FOLDERS},'')),?)>0`)
-        binds.push(word)
-      }
+      binds.push(id)
     } else if (words) {
       from += " JOIN search ON search.rowid=p.rowid"
       where.push("search MATCH ?")
       binds.push(words)
       // Best match first, unless an order was picked.
       if (!filter.sort) order = `bm25(search), ${sort}`
+    } else for (const part of parts) {
+      where.push(`instr(lower(p.text||' '||p.original||' '||p.interest||' '||p.handle||' '||p.name||' '||ifnull(${FOLDERS},'')),?)>0`)
+      binds.push(part)
     }
     if (filter.pictures) where.push("p.pictures<>'[]'")
     if (filter.unfiled) where.push("NOT EXISTS (SELECT 1 FROM filed WHERE filed.post=p.id)")
@@ -423,14 +348,7 @@ export class Archive {
     const items = this.db
       .query<Row, any[]>(`SELECT ${COLUMNS} ${sql} ORDER BY ${order}, p.id DESC LIMIT ${PAGE} OFFSET ${offset}`)
       .all(...binds)
-      .map((row): Listed => {
-        const item = this.read(row)
-        const pictures = item.pictures.slice(0, CARD_PICTURES).map((p) => ({ ...p, alt: p.alt.slice(0, 200) }))
-        // A card names a link only when the post is nothing else.
-        const links = /^(https:\/\/t\.co\/\w+\s*)+$/.test(item.text) ? item.links.slice(0, 1) : []
-        return { ...item, original: "", links, text: item.text.slice(0, CARD_TEXT), cut: item.text.length > CARD_TEXT,
-          pictures, more: item.pictures.length - pictures.length }
-      })
+      .map((row): Listed => asCard(this.read(row)))
     return {
       items,
       matches: this.db.query<{ n: number }, any[]>(`SELECT count(*) AS n ${sql}`).get(...binds)!.n,
