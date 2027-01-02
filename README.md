@@ -50,14 +50,29 @@ The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions
 
 ## Set it up
 
-Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). On Apple Silicon, install the Xcode command line tools. On Linux you need Clang, libcurl and OpenSSL development headers. The native server uses libcurl for HTTPS and the system SHA-256 implementation for sign-in.
+You need [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) to build Holmes, and [Bun 1.5](https://bun.com/docs/installation) for the control panel. On a Mac with Apple Silicon, install the Xcode command line tools with `xcode-select --install`, then Blood:
+
+```sh
+mkdir -p ~/blood && cd ~/blood
+base=https://github.com/anomalyco/blood/releases/download/v0.0.25
+curl -fsSLO "$base/blood-0.0.25-macos-arm64.tar.gz"
+curl -fsSLO "$base/SHA256SUMS.txt"
+shasum -a 256 --ignore-missing -c SHA256SUMS.txt
+tar xzf blood-0.0.25-macos-arm64.tar.gz
+export PATH="$HOME/blood:$PATH"
+cd ~
+```
+
+Add the `export` line to `~/.zshrc` to keep `blood` available in new terminals. Blood 0.0.25 has no Intel Mac build. On Linux you need Clang, libcurl and OpenSSL development headers, and the commands are [under Grok Bot](#use-it-with-grok-bot). The native server uses libcurl for HTTPS and the system SHA-256 implementation for sign-in.
+
+Then get Holmes and build it:
 
 ```sh
 git clone https://github.com/jjeremycai/holmes
 cd holmes
 blood pkg fetch
 blood build -o holmes
-# For the control panel, Bookmarks, delivery and agent replies, install Bun and both dependency sets
+# For the control panel, Bookmarks, delivery and agent replies, install both dependency sets
 bun install --frozen-lockfile
 (cd channels && bun install --frozen-lockfile)
 # Optional local launcher on macOS
@@ -382,6 +397,8 @@ Or from a clone: run `npm install` and `npm run deploy` in `workers/email`, then
 
 **Update one you already have.** Deployed with the button: copy `src/`, `package.json` and `tsconfig.json` from [`workers/email`](workers/email) over your copy, and delete its lockfile if it has one. Keep your Worker's `name` in `wrangler.jsonc` and take the other settings from ours. Commit, and Cloudflare deploys it. From a clone: pull, then run `npm install && npm run deploy` in `workers/email`. If you set `ALLOWED_TO` or `ALLOWED_FROM` in the dashboard, check they're still there afterwards.
 
+To try either Worker on your computer without deploying, run `npm install` in its folder, copy `.dev.vars.example` to `.dev.vars`, put a generated key in it and run `npm run dev`. Emails are only printed, not sent.
+
 ## Safety
 
 - **Posts can try to give Billy orders.** That's why the server used while reading X has no way to post or send DMs, and why settings changes are CLI and console commands, never MCP tools. The `read` server can add or record bookmarks; `bookmark_record` and `digest_save` record items locally and cannot change routes or interests. The `feed` server has no X write tools. Direct messages have their own read-only server, so an agent reading public posts can't see them through Holmes. Keep reading servers separate from the posting server.
@@ -406,7 +423,7 @@ blood test
 blood build -o holmes
 ```
 
-The other checks need Bun 1.5, Python 3.10+ and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
+The other checks need Bun 1.5, Python 3.10+ (newer than the one Apple includes) and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
 
 ```sh
 bun run check
