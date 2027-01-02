@@ -103,6 +103,36 @@ priv fn push_bookmark_best_effort(home: str, entry: BookmarkEntry) needs { std.s
     let _ = https_call("$base/api/bookmarks", cfg.key, payload)
 }
 
+// The library Worker takes at most 200 bookmarks and 512 KiB in one request.
+priv fn bookmark_batches(entries: [BookmarkEntry]) -> Vec<str> {
+    let out: Vec<str> = []
+    let rows = ""
+    let count: u64 = 0
+    for entry in entries {
+        let row = std.json.encode(entry)
+        if count > 0 && (count == 200 || rows.len() + row.len() > 500000) {
+            out.push("{\"bookmarks\":[$rows]}")
+            rows = ""
+            count = 0
+        }
+        if count > 0 { rows.push(",") }
+        rows.push(row)
+        count += 1
+    }
+    if count > 0 { out.push("{\"bookmarks\":[$rows]}") }
+    out
+}
+
+test "library pushes stay within one request" {
+    let entries: Vec<BookmarkEntry> = []
+    for i in 0..450 { entries.push(BookmarkEntry { id: "$i", url: "https://x.com/i/web/status/$i" }) }
+    let batches = bookmark_batches(entries)
+    assert batches.len() == 3
+    let last = std.json.decode<RemoteBookmarks>(batches[2])?
+    assert last.bookmarks.len() == 50 && last.bookmarks[49].id == "449"
+    assert bookmark_batches([]).len() == 0
+}
+
 priv fn handle_library(fd: std.os.Fd, home: str, write: bool, body: str)
     needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock, System } fails { Problem } {
     if !write {
@@ -171,8 +201,8 @@ priv fn handle_library(fd: std.os.Fd, home: str, write: bool, body: str)
     }
     if req.action == "sync" {
         let local = all_bookmarks(home)?
-        if !local.is_empty() {
-            let push_res = https_call("$base/api/bookmarks", cfg.key, std.json.encode(BookmarkBatch { bookmarks: local.clone() }))
+        for payload in bookmark_batches(local) {
+            let push_res = https_call("$base/api/bookmarks", cfg.key, payload)
             if push_res.status == 401 || push_res.status == 403 {
                 return respond(fd, "400 Bad Request", "text/plain", "Library rejected the key. Check HOLMES_LIBRARY_KEY.")
             }
@@ -180,7 +210,7 @@ priv fn handle_library(fd: std.os.Fd, home: str, write: bool, body: str)
                 return respond(fd, "502 Bad Gateway", "text/plain", "Could not push bookmarks to the library.")
             }
         }
-        let pull_res = https_call("$base/api/bookmarks?limit=200", cfg.key, "")
+        let pull_res = https_call("$base/api/bookmarks?limit=$BOOKMARK_CAP", cfg.key, "")
         if pull_res.status < 200 || pull_res.status >= 300 {
             return respond(fd, "502 Bad Gateway", "text/plain", "Could not read bookmarks from the library.")
         }
@@ -202,13 +232,12 @@ priv fn handle_library(fd: std.os.Fd, home: str, write: bool, body: str)
                 let .Ok(author) = try clean_author(item.author) else { continue }
                 let .Ok(text) = try clean_excerpt(item.text) else { continue }
                 if item.interest.len() > 1024 || item.at < 0 { continue }
-                let before = merged.len()
+                if !has_bookmark(merged, item.id) { imported += 1 }
                 merged = upsert_bookmark(merged, BookmarkEntry {
                     id: item.id.clone(), url: "https://x.com/i/web/status/${item.id}",
                     author: move author, text: move text, interest: clean(item.interest),
                     kind: item.kind.clone(), route: item.route.clone(), confirmed: item.confirmed, at: item.at
                 })
-                if merged.len() > before { imported += 1 }
             }
             write_private(std.path.join(home, "bookmarks.json"), std.json.encode(merged))?
         }

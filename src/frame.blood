@@ -1,0 +1,41 @@
+namespace holmes
+
+// The frame both pages share, so the wordmark and Settings never move between them.
+// Two cards of about 290px fit beside the sidebar from 900px. Narrower windows get one row instead.
+priv const FRAME_STYLE: str = r##":root{--soft:#ffffff12;--edge:#ffffff17}
+body{margin:0;min-height:100vh;min-height:100svh}
+.brand{flex:none;border-radius:4px}
+.brand svg{display:block;overflow:hidden;width:112px;height:auto;stroke:none}
+.pages{display:flex}
+.page{position:relative;display:flex;flex:none;align-items:center;gap:8px;height:36px;padding:0 12px;border-radius:8px;color:#a8a8a8;font-size:14px;line-height:20px;text-decoration:none}
+.page:hover{background:var(--soft);color:var(--ink)}
+.page svg{flex:none;width:15px;height:15px;margin-left:-1px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.brand:focus-visible,.page:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media(min-width:900px){
+ body{display:grid;grid-template-columns:240px minmax(0,1fr);align-items:start}
+ .side{position:sticky;top:0;z-index:4;display:flex;flex-direction:column;gap:14px;height:100vh;height:100dvh;padding:16px;border-right:1px solid var(--edge)}
+ .brand{align-self:flex-start;margin-bottom:5px}
+ .pages{flex-direction:column;margin-top:auto}
+ .page:last-child{margin-top:auto}
+ .page[aria-current]{background:var(--soft);color:var(--ink);font-weight:500}
+ .page[aria-current]:before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--red)}
+}
+@media(max-width:899.98px){
+ body{display:flex;flex-wrap:wrap;align-content:flex-start;width:92%;margin:auto}
+ .side{display:contents}
+ .brand{margin:12px 0 4px}
+ .pages{flex:1 0 calc(100% - 112px);align-items:center;justify-content:flex-end;margin:12px 0 4px}
+ .page{height:40px;margin-right:-12px;font-weight:500}
+ .page svg,.page[aria-current]{display:none}
+}"##
+
+priv const WORDMARK: str = r##"<svg viewBox="647 69 1470 585" role="img" aria-label="Holmes">
+  <clipPath id="letters"><path d="M640 60H2125V660H640V500H680V110H640z"/></clipPath>
+  <g clip-path="url(#letters)"><image id="artwork" href="@HERO@" width="2172" height="724"/></g>
+</svg>"##
+
+priv const SETTINGS_ICON: str = r##"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h10M19 7h2M3 17h2M11 17h10"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>"##
+
+priv fn framed(page: str) -> str {
+    page.replace("@FRAME@", FRAME_STYLE).replace("@SETTINGS@", SETTINGS_ICON).replace("@MARK@", WORDMARK).replace("@HERO@", HERO)
+}

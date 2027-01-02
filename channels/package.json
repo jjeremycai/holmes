@@ -16,6 +16,7 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "@photon-ai/chat-adapter": "0.6.2",
     "chat": "4.49.0",
+    "marked": "18.4.5",
     "zod": "^4.0.0"
   },
   "devDependencies": {

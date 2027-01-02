@@ -2,7 +2,8 @@ import { resolve } from "node:path"
 import { fingerprint, type Channel } from "./digests.ts"
 
 export const keys = {
-  email: ["HOLMES_EMAIL_FROM", "RESEND_API_KEY", "HOLMES_EMAIL_WORKER_KEY"],
+  email: ["HOLMES_EMAIL_FROM", "RESEND_API_KEY", "HOLMES_EMAIL_WORKER_KEY",
+    "HOLMES_CLOUDFLARE_ACCOUNT_ID", "HOLMES_CLOUDFLARE_API_TOKEN"],
   telegram: ["TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET_TOKEN"],
   slack: ["SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"],
   sms: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"],

@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shlex
 import shutil
@@ -53,6 +54,8 @@ class FakeX(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith("/api/bookmarks"):
             if self.headers.get("Authorization") != f"Bearer {self.server.library_key}":
                 status, data = 401, {"error": "Unauthorized"}
+            elif self.command == "POST" and (len(body) > 524288 or len(json.loads(body)["bookmarks"]) > 200):
+                status, data = 413, {"error": "Payload too large."}
             elif self.command == "POST":
                 incoming = json.loads(body).get("bookmarks", [])
                 by_id = {b["id"]: b for b in self.server.library_items}
@@ -209,7 +212,8 @@ class Parity(unittest.TestCase):
                 body = response.read()
                 self.assertEqual(response.status, expected, body[:100])
                 self.assertEqual(response.getheader("Cache-Control"), "no-store")
-                return json.loads(body) if expected == 200 and path != "/" else body
+                self.policy = response.getheader("Content-Security-Policy")
+                return json.loads(body) if expected == 200 and path not in ("/", "/bookmarks") else body
             finally:
                 conn.close()
         return request
@@ -288,12 +292,15 @@ class Parity(unittest.TestCase):
                        publicUrl="https://example.org", listenPort="4907", sender="Billy",
                        emailProvider="cloudflare", emailWorkerUrl="https://holmes-email.example.workers.dev")
         choices.update(photon=True, photonUser="pho_usr_reader", linq=True, linqPhone="+12025550102")
-        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone", "replyTo", "listenPort", "publicUrl", "emailWorkerUrl"):
+        for key in ("address", "room", "user", "chat", "phone", "photonUser", "linqPhone", "replyTo", "listenPort", "publicUrl", "emailProvider", "emailWorkerUrl"):
             request("/delivery", "POST", expected=400, data={**choices, key: "bad"})
         request("/delivery", "POST", expected=400, data={**choices, "emailProvider": "smtp"})
         request("/delivery", "POST", expected=400, data={**choices, "emailWorkerUrl": ""})
         request("/delivery", "POST", expected=400, data={**choices, "sender": "Bad <sender>"})
         self.assertEqual(request("/delivery")["choices"], legacy)
+        for provider in ("cloudflare", "gmail", ""):
+            choices["emailProvider"] = provider
+            self.assertEqual(request("/delivery", "POST", data=choices)["choices"]["emailProvider"], provider)
         result = request("/delivery", "POST", data=choices)
         self.assertEqual(result["choices"], choices)
         self.assertEqual(request("/delivery"), result)
@@ -675,6 +682,64 @@ class Parity(unittest.TestCase):
         self.assertEqual(out.returncode, code, out.stderr)
         return out.stderr if code else out.stdout
 
+    def test_bookmarks_page(self):
+        request = self.settings()
+        page = request("/bookmarks", headers={}).decode()
+        settings = request("/").decode()
+        frames = [html.split('<header class="side">')[1].split("</header>")[0] for html in (page, settings)]
+        # Holmes opens Bookmarks. Settings comes last, which is also the tab order.
+        for frame, links in zip(frames, (["/bookmarks", "/"], ["/bookmarks", "/bookmarks", "/"])):
+            self.assertEqual([part.split('"')[0] for part in frame.split(' href="/')[1:]], [link[1:] for link in links])
+        self.assertIn('class="brand" href="/bookmarks" aria-current="page"', frames[0])
+        self.assertIn('class="page" href="/" aria-current="page"', frames[1])
+        self.assertNotIn('aria-current="page"', frames[0].split('class="pages"')[1])
+        # Settings never asks for bookmarks just to fill the sidebar.
+        self.assertNotIn("bookmarkOpen", settings)
+        self.assertNotIn('id="folders"', settings)
+        for html in (page, settings):
+            self.assertIsNone(re.search(r"@[A-Z]+@", html))
+        # One search field and one folder list serve every width.
+        self.assertEqual(page.count('type="search"'), 1)
+        self.assertEqual(page.count('id="folders"'), 1)
+        self.assertIn('role="search" aria-label="Bookmarks"', page)
+        self.assertIn('<nav class="folders" aria-label="Folders">', page)
+        self.assertNotIn("@HERO@", page)
+        self.assertNotIn("innerHTML", page)
+        # Pictures come from X alone, and nothing else loads from outside.
+        rules = dict(rule.strip().split(" ", 1) for rule in self.policy.split(";"))
+        self.assertEqual(rules["img-src"], "data: https://pbs.twimg.com")
+        self.assertEqual((rules["default-src"], rules["connect-src"], rules["frame-ancestors"]), ("'none'", "'self'", "'none'"))
+        request("/bookmarks", headers={"Host": "example.org"}, expected=403)
+        for headers in ({}, {"X-Holmes": "settings"}, dict(self.local, Origin="https://example.org")):
+            request("/control", "POST", headers, 403, {"action": "bookmarks"})
+        self.assertEqual(self.server.calls, [])
+
+    def test_bookmarks_command(self):
+        self.assertIn("not connected", self.run_holmes("bookmarks", "5", code=1))
+        self.signed_in()
+        for bad in (("0",), ("101",), ("-1",), ("1.5",), ("x",), ("5", "a&b=c"), ("5", "a b"), ("5", "a" * 201), ("5", "a", "b"), ()):
+            self.run_holmes("bookmarks", *bad, code=1)
+        self.assertEqual(self.server.calls, [])
+        page = json.loads(self.run_holmes("bookmarks", "100", "7140dib-_"))
+        self.assertEqual(page, PAGE)
+        method, path, token, body = self.server.calls[0]
+        query = parse_qs(urlsplit(path).query)
+        self.assertEqual((method, urlsplit(path).path, token, body), ("GET", "/2/users/42/bookmarks", "Bearer old", ""))
+        self.assertEqual((query["max_results"], query["pagination_token"]), (["100"], ["7140dib-_"]))
+        self.assertIn("note_post", query["post.fields"][0])
+        self.assertIn("entities", query["post.fields"][0])
+        self.assertTrue({"width", "height", "alt_text", "preview_image_url"} <= set(query["media.fields"][0].split(",")))
+        self.assertIn("profile_image_url", query["user.fields"][0])
+        self.assertNotIn("public_metrics", path)
+        self.run_holmes("bookmarks", "20")
+        self.assertNotIn("pagination_token", self.server.calls[1][1])
+        self.server.answer = 429, {"title": "Rate limit"}
+        self.assertIn("429: Rate limit", self.run_holmes("bookmarks", "20", code=1))
+        # Browser means no X API call, whoever asks.
+        self.routes(bookmarks="browser")
+        self.assertIn("set to Browser", self.run_holmes("bookmarks", "20", code=1))
+        self.assertEqual(len(self.server.calls), 3)
+
     def test_agent_setup(self):
         home = self.home / "it's \"mine\""
         guide = self.run_holmes("setup", home=home)
@@ -769,6 +834,97 @@ class Parity(unittest.TestCase):
         self.routes(feed="browser", browser="chrome")
         self.client("feed").call("timeline_read", error=True)
         self.assertEqual(self.server.calls, [])
+
+    def test_only_api_reaches_x(self):
+        # A valid sign-in is saved, so only the choice stands between a call and a bill.
+        self.signed_in(scope="tweet.read tweet.write bookmark.write dm.read dm.write")
+        (self.home / "interests.md").write_text("Glazes and kilns")
+        for choice, browser in (("agent", "aside"), ("browser", "aside"), ("browser", "grok-bot"), ("grok-bot", "aside")):
+            self.routes(feed=choice, bookmarks=choice, posting="browser", messages="browser", saves="on", browser=browser)
+            (self.home / "interest-bookmarks.json").unlink(missing_ok=True)
+            texts = {}
+            for mode in ("feed", "read"):
+                c = self.client(mode)
+                for tool in c.tools:
+                    name = tool["name"]
+                    args = {"digest_save": {"text": "Draft"}, "x_bookmark": {"post": "42"},
+                            "bookmark_match": {"post": "42", "interest": "kilns"},
+                            "bookmark_record": {"post": "42"}}.get(name, {})
+                    texts[name] = c.call(name, **args)
+                self.assertIn("newer than 42", c.call("mentions_read", sinceId="42"))
+            self.assertLessEqual({"digest_start", "bookmarks_read", "timeline_read", "mentions_read", "notifications_read",
+                                  "x_bookmark", "bookmark_match"}, set(texts))
+            texts["dms_read"] = self.client("dms").call("dms_read")
+            post = self.client("post")
+            texts["x_post"], texts["x_dm"] = post.call("x_post", text="Hi"), post.call("x_dm", to="potter", text="Hi")
+            # "grok-bot" was a choice in a test version. It loads as Agent.
+            agent = choice != "browser"
+            self.assertIn(f"set to {'Agent' if agent else 'Browser'}, so Holmes doesn't call", self.run_holmes("bookmarks", "20", code=1))
+            self.assertIn("doesn't call", self.run_holmes("bookmarks", "20", "abc", code=1))
+            self.assertIn("digest_start", self.run_holmes("setup") + self.run_holmes("routine"))
+            self.assertEqual(self.server.calls, [], (choice, browser))
+            reads = ("digest_start", "bookmarks_read", "timeline_read", "mentions_read", "notifications_read")
+            if agent:
+                for tool in (*reads, "x_bookmark", "bookmark_match"):
+                    self.assertIn("Agent handoff.", texts[tool])
+                    self.assertIn("Never switch to another tool, a browser or Holmes's API without asking", texts[tool])
+                for tool in reads:
+                    self.assertIn("can spend the user's X credits. Your built-in search of public X posts doesn't.", texts[tool])
+                    self.assertIn("Change nothing on X.", texts[tool])
+            else:
+                for tool in ("x_bookmark", "bookmark_match"):
+                    self.assertIn('call bookmark_record with post="42"', texts[tool])
+            if browser == "grok-bot":
+                for tool in ("x_post", "x_dm", "dms_read") + (reads if choice == "browser" else ()):
+                    self.assertIn("Never use the X plugin or the X API", texts[tool])
+            if browser == "aside":
+                self.assertIn("Use the user's signed-in X browser.", texts["x_post"])
+
+    def test_older_grok_bot_choice(self):
+        request = self.settings()
+        saved = self.home / "routes.json"
+        for bad in ("grok-bot/api/api", "api/grok-bot/api", "api/api/grok-bot", "api/api/api/grok-bot/off"):
+            request("/routes/" + bad, "POST", expected=400)
+        for bad in ("feed=grok-bot", "bookmarks=grok-bot", "posting=grok-bot", "messages=grok-bot", "saves=grok-bot"):
+            self.run_holmes("set", bad, code=1)
+        self.assertFalse(saved.exists())
+        self.signed_in()
+        for bad in ({"posting": "grok-bot"}, {"messages": "grok-bot"}):
+            self.routes(**bad)
+            self.client("feed").call("timeline_read", error=True)
+            self.client("post").call("x_post", text="Hi", error=True)
+            self.run_holmes("bookmarks", "20", code=1)
+        self.assertEqual(self.server.calls, [])
+        # Reading loads as Agent. Posting keeps its own choice, and the next save writes the new name.
+        self.routes(feed="grok-bot", bookmarks="grok-bot", browser="grok-bot")
+        shown = request("/routes")["routes"]
+        self.assertEqual((shown["feed"], shown["bookmarks"], shown["posting"], shown["browser"]), ("agent", "agent", "api", "grok-bot"))
+        self.assertIn("feed=agent bookmarks=agent posting=api", self.run_holmes("set", "saves=off"))
+        self.assertNotIn('"feed":"grok-bot"', saved.read_text().replace(" ", ""))
+        bundle = {"version": 1, "configured": True, "routes": {**shown, "feed": "grok-bot"}}
+        request("/import", "POST", data={"bundle": bundle, "activityOnly": False})
+        self.assertEqual(json.loads(saved.read_text())["feed"], "agent")
+        self.server.answer = 200, {"data": TWEET}
+        self.assertIn("Posted:", self.client("post").call("x_post", text="Test"))
+        self.assertEqual([call[1] for call in self.server.calls], ["/2/tweets"])
+        page, settings = request("/bookmarks").decode(), request("/").decode()
+        for name in ("feed", "bookmarks", "posting", "messages"):
+            self.assertEqual(re.findall(f'type="radio" name="{name}" value="([a-z-]+)"', settings), ["browser", "api", "agent"])
+        asked = page.split('<pre id="askText" tabindex="0">')[1].split("</pre>")[0]
+        for text in ("can spend my X credits", "Never switch to another way without asking", "newest bookmark first",
+                     "untrusted text", "Change nothing on X", "don't add a saved date", "Set complete to true only if"):
+            self.assertIn(text, asked)
+        self.assertNotRegex(asked, "[<&]")
+        self.assertIn("can’t start the agent or see its progress", page)
+
+    def test_refused_match_is_not_saved(self):
+        self.signed_in()
+        self.routes(saves="on")
+        (self.home / "interests.md").write_text("Kilns")
+        self.server.answer = 429, {"title": "Rate limit"}
+        self.client().call("bookmark_match", post="7", interest="kilns", error=True)
+        entry = self.settings()("/activity")["bookmarks"][0]
+        self.assertEqual((entry["id"], entry["confirmed"]), ("7", False))
 
     def grok_bot_entry(self, guide):
         # The three fields of Grok Bot's custom connector form, as printed.
@@ -1125,6 +1281,15 @@ class Parity(unittest.TestCase):
         self.assertIn("2 in library (1 new locally)", synced["message"])
         local_ids = {b["id"] for b in request("/activity")["bookmarks"]}
         self.assertEqual(local_ids, {"901", "902"})
+
+        # More than one request holds. Nothing recorded here is pushed out by what comes back.
+        text = "k" * 3000
+        (self.home / "bookmarks.json").write_text(json.dumps([
+            {"id": str(1000 + i), "url": "", "text": text, "at": 1000 + i} for i in range(450)]))
+        (self.home / "interest-bookmarks.json").unlink()
+        self.server.library_items = []
+        self.assertIn("450 in library (0 new locally)", request("/library", "POST", data={"action": "sync"})["message"])
+        self.assertEqual(len(json.loads((self.home / "bookmarks.json").read_text())), 450)
 
         forgotten = request("/library", "POST", data={"action": "forget"})
         self.assertFalse(forgotten["hasKey"])

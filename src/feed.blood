@@ -85,17 +85,15 @@ priv fn feed(home: str, mentions: bool, raw: str, r: Routes) -> str
     let invalid = problem("Use a count of 5 to 100 and a numeric sinceId if supplied.")
     let args = std.json.decode<FeedArgs>(raw) ?? fail invalid
     if args.count < 5 || args.count > 100 || (!args.since_id.is_empty() && !numeric(args.since_id)) { fail invalid }
-    if r.feed == "browser" {
+    if r.feed != "api" {
+        let since = if args.since_id.is_empty() { "" } else { " with IDs newer than ${args.since_id}" }
+        let media = if args.media { "Include available media." } else { "Skip media." }
+        if r.feed == "agent" {
+            let source = if mentions { "mentions for the signed-in user (for example `get_users_mentions`)" } else { "the user's reverse-chronological home timeline (for example `get_users_timeline`)" }
+            return agent_read("Read up to ${args.count} posts$since from $source, newest first. $media")
+        }
         let source = if mentions { "mentions at https://x.com/notifications/mentions" } else { "the Following tab at https://x.com/home" }
-        let since = if args.since_id.is_empty() { "" } else { " with IDs newer than ${args.since_id}" }
-        let media = if args.media { "Include available media." } else { "Skip media." }
         return handoff(r.browser, "Read up to ${args.count} posts$since from $source, newest first. $media")
-    }
-    if r.feed == "agent" {
-        let source = if mentions { "mentions for the signed-in user (for example `get_users_mentions`)" } else { "the user's reverse-chronological home timeline (for example `get_users_timeline`)" }
-        let since = if args.since_id.is_empty() { "" } else { " with IDs newer than ${args.since_id}" }
-        let media = if args.media { "Include available media." } else { "Skip media." }
-        return agent_handoff("Read up to ${args.count} posts$since from $source, newest first. $media")
     }
     let who = account(home)?
     let route = if mentions { "mentions" } else { "timelines/reverse_chronological" }
@@ -126,7 +124,7 @@ priv fn notifications(home: str, raw: str, r: Routes) -> str
     let since = if args.since_id.is_empty() { "" } else { " Skip posts with IDs up to ${args.since_id}." }
     let media = if args.media { "Include available media." } else { "Skip media." }
     if r.feed == "agent" {
-        return agent_handoff("Read up to ${args.count} recent notifications or mentions for the signed-in user (for example `get_users_mentions` if your X tools have no full notifications endpoint), newest first.$since $media If your X connection returns mentions only, note in the digest that follows, likes, reposts and notices from X are missing.")
+        return agent_read("Read up to ${args.count} recent notifications or mentions for the signed-in user (for example `get_users_mentions` if your X tools have no full notifications endpoint), newest first.$since $media If your X connection returns mentions only, note in the digest that follows, likes, reposts and notices from X are missing.")
     }
     handoff(r.browser, "Read up to ${args.count} notifications in the All tab at https://x.com/notifications, newest first: mentions, replies, quotes, follows and notices from X.$since $media Never report like counts, repost counts or follower numbers.")
 }

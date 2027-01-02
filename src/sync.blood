@@ -179,9 +179,15 @@ priv fn export_bundle(home: str) -> str needs { std.sys.Fs } fails { Problem } {
 priv fn apply_bundle(home: str, bundle: SyncBundle, activity_only: bool) -> str
     needs { std.sys.Fs, std.sys.Clock, System } fails { Problem } {
     if bundle.version != 1 { fail problem("Unsupported sync bundle version.") }
+    let chosen: Option<Routes> = .None
     if !activity_only {
         if bundle.routes is .Some(r) {
-            if !valid_routes(r) { fail problem("Invalid routes in sync bundle.") }
+            let next = Routes {
+                feed: current_reader(r.feed), bookmarks: current_reader(r.bookmarks), posting: r.posting.clone(),
+                messages: r.messages.clone(), saves: r.saves.clone(), browser: r.browser.clone()
+            }
+            if !valid_routes(next) { fail problem("Invalid routes in sync bundle.") }
+            chosen = .Some(next)
         }
         if bundle.interests.len() > 32768 { fail problem("Keep instructions under 32 KB.") }
     }
@@ -215,7 +221,7 @@ priv fn apply_bundle(home: str, bundle: SyncBundle, activity_only: bool) -> str
 
     let settings_updated = false
     if !activity_only {
-        if bundle.routes is .Some(r) {
+        if chosen is .Some(r) {
             write_private(std.path.join(home, "routes.json"), std.json.encode(r))?
             settings_updated = true
         }
@@ -244,13 +250,12 @@ priv fn apply_bundle(home: str, bundle: SyncBundle, activity_only: bool) -> str
     // Apply oldest-to-newest from bundle so the newest stays at the front.
     for i in 0..clean_bookmarks.len() {
         let entry = clean_bookmarks[clean_bookmarks.len() - 1 - i]
-        let before = bookmarks.len()
+        if !has_bookmark(bookmarks, entry.id) { added_bookmarks += 1 }
         bookmarks = upsert_bookmark(bookmarks, BookmarkEntry {
             id: entry.id.clone(), url: entry.url.clone(), author: entry.author.clone(),
             text: entry.text.clone(), interest: entry.interest.clone(), kind: entry.kind.clone(),
             route: entry.route.clone(), confirmed: entry.confirmed, at: entry.at
         })
-        if bookmarks.len() > before { added_bookmarks += 1 }
     }
     if !bookmarks.is_empty() {
         write_private(std.path.join(home, "bookmarks.json"), std.json.encode(bookmarks))?

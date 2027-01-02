@@ -22,6 +22,7 @@ priv struct Delivery {
     agentBrief: str = ""
     replyTo: str = ""
     sender: str = ""
+    // Empty means Resend, which older settings files always used.
     emailProvider: str = ""
     emailWorkerUrl: str = ""
 }
@@ -53,7 +54,8 @@ priv fn available(key: str) -> bool needs { std.sys.Env } {
 priv fn setup() -> Setup needs { std.sys.Env } {
     Setup {
         email: available("HOLMES_EMAIL_FROM") && (available("RESEND_API_KEY") ||
-            (available("HOLMES_EMAIL_WORKER_URL") && available("HOLMES_EMAIL_WORKER_KEY"))),
+            (available("HOLMES_EMAIL_WORKER_URL") && available("HOLMES_EMAIL_WORKER_KEY")) ||
+            (available("HOLMES_CLOUDFLARE_ACCOUNT_ID") && available("HOLMES_CLOUDFLARE_API_TOKEN"))),
         telegram: available("TELEGRAM_BOT_TOKEN") && available("TELEGRAM_WEBHOOK_SECRET_TOKEN"),
         slack: available("SLACK_BOT_TOKEN") && available("SLACK_SIGNING_SECRET"),
         sms: available("TWILIO_ACCOUNT_SID") && available("TWILIO_AUTH_TOKEN") &&
@@ -115,14 +117,15 @@ priv fn delivery_error(d: Delivery) -> str {
         d.publicUrl.contains(" ") || d.publicUrl.len() > 512) { return "Enter a public HTTPS base URL." }
     if d.agentBrief.len() > 4096 { return "Keep reply instructions under 4 KB." }
     if !valid_sender(d.sender) { return "Enter a plain sender name under 64 characters." }
-    if d.emailProvider != "" && d.emailProvider != "resend" && d.emailProvider != "cloudflare" {
-        return "Choose resend or cloudflare for the email provider."
+    if d.emailProvider != "" && d.emailProvider != "resend" && d.emailProvider != "cloudflare" &&
+        d.emailProvider != "cloudflare-api" && d.emailProvider != "gmail" {
+        return "Choose Resend, Cloudflare Email Worker, Cloudflare API or Gmail through your agent."
     }
     if !d.emailWorkerUrl.is_empty() && (try normalize_https_url(d.emailWorkerUrl)).is_err() {
         return "Enter an https:// Cloudflare Email Worker URL."
     }
     if d.email && d.emailProvider == "cloudflare" && clean(d.emailWorkerUrl).is_empty() {
-        return "Enter your Cloudflare Email Worker URL."
+        return "Enter your Email Worker URL. To send without a Worker, choose Cloudflare API."
     }
     if d.agent && d.email && !d.replyTo.is_empty() && !valid_address(d.replyTo) {
         return "Enter an email inbox your agent can read."

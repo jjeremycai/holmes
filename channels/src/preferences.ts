@@ -47,13 +47,10 @@ export async function deliveryEnv(home: string, env: Env): Promise<Env> {
     throw new Error("Invalid delivery settings")
   const result = { ...env }
   if (config.sender?.trim()) result.HOLMES_SENDER_NAME = config.sender.trim()
-  if (config.email) {
-    if (config.emailProvider === "cloudflare") {
-      result.HOLMES_EMAIL_PROVIDER = "cloudflare"
-      result.HOLMES_EMAIL_WORKER_URL = config.emailWorkerUrl?.trim() ?? ""
-    } else if (config.emailProvider === "resend") {
-      result.HOLMES_EMAIL_PROVIDER = "resend"
-    }
+  // An empty choice in the panel is Resend, even if a Worker URL is still saved.
+  if (config.email && config.emailProvider !== undefined) {
+    result.HOLMES_EMAIL_PROVIDER = config.emailProvider || "resend"
+    if (config.emailProvider === "cloudflare") result.HOLMES_EMAIL_WORKER_URL = config.emailWorkerUrl?.trim() ?? ""
   }
   for (const name of Object.keys(targets) as Channel[]) {
     // Pre-existing settings have neither of the new providers enabled.

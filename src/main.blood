@@ -1,6 +1,6 @@
 namespace holmes
 
-priv const USAGE: str = "Usage:\n  holmes setup             Print setup steps for your local agent\n  holmes mcp [MODE]        Print the MCP configuration for this install\n  holmes set NAME=VALUE... Choose browser, API or agent, and which browser\n  holmes routine           Print the digest prompt to schedule\n  holmes settings [PORT]   Choose browser, API or agent on this device\n  holmes export [FILE]     Export portable settings, digests and bookmarks as JSON\n  holmes import [FILE] [--activity-only]   Import a JSON sync bundle\n  holmes login CLIENT_ID [--read-only] [--dms]   Connect your X account through your own X app\n  holmes read              MCP server: digests and bookmarks, no posting\n  holmes feed              MCP server: X timeline and mentions, no X writes\n  holmes dms               MCP server: reads direct messages only\n  holmes post              MCP server: posting and sending messages only"
+priv const USAGE: str = "Usage:\n  holmes setup             Print setup steps for your local agent\n  holmes mcp [MODE]        Print the MCP configuration for this install\n  holmes set NAME=VALUE... Choose browser, API or agent, and which browser\n  holmes routine           Print the digest prompt to schedule\n  holmes settings [PORT]   Choose browser, API or agent on this device\n  holmes export [FILE]     Export portable settings, digests and bookmarks as JSON\n  holmes import [FILE] [--activity-only]   Import a JSON sync bundle\n  holmes login CLIENT_ID [--read-only] [--dms]   Connect your X account through your own X app\n  holmes bookmarks COUNT [CURSOR]   Print one page of your bookmarks from the X API\n  holmes read              MCP server: digests and bookmarks, no posting\n  holmes feed              MCP server: X timeline and mentions, no X writes\n  holmes dms               MCP server: reads direct messages only\n  holmes post              MCP server: posting and sending messages only"
 
 priv fn read_stdin_text() -> str needs { std.sys.Stdio } fails { Problem } {
     let reader = std.io.StdinLineReader.new(.{ max_line_bytes: 2097152 })
@@ -40,6 +40,14 @@ priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
         if (try settings(home, port)) is .Err(err) {
             std.sys.Stdio.eprintln(err.message)
             return 1
+        }
+    } else if command == "bookmarks" && !client.is_empty() && std.sys.Env.arg(3).is_none() {
+        match try bookmarks_page(home, client, std.sys.Env.arg(2) ?? "") {
+            .Ok(page) => std.sys.Stdio.write_out(page)?
+            .Err(err) => {
+                std.sys.Stdio.eprintln(err.message)
+                return 1
+            }
         }
     } else if command == "set" {
         let changes: Vec<str> = []

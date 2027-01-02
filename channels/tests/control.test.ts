@@ -10,6 +10,7 @@ import { deliveryEnv } from "../src/preferences.ts"
 import { probe } from "../src/probes.ts"
 import { route } from "../src/adapters.ts"
 import { Store } from "../src/digests.ts"
+import { digestEmail } from "../src/email.ts"
 
 let home: string, panel: Control, values: Env
 const settings = {
@@ -130,7 +131,7 @@ test("email Reply-To is opt-in and sent to the configured agent mailbox",async()
   }})
   try {
     const dest=route("email",await deliveryEnv(home,env),"http://127.0.0.1:"+mock.port)
-    await dest.send("Digest","2027-01-01-120000")
+    if(dest.channel==="email")await dest.send(digestEmail({id:"2027-01-01-120000",body:"Digest"}),"2027-01-01-120000")
     expect(body.reply_to).toBe(data.replyTo)
   } finally {await mock.stop(true)}
 })

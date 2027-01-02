@@ -92,7 +92,7 @@ priv fn browser_rule(id: str) -> str {
     } else if id == "blood-browser" {
         "Use only the Blood Browser tools. Never read cookies or enter a password. If X stays on its loading screen or those tools are missing, say so and don't use another browser."
     } else if id == "grok-bot" {
-        "Use only the browser on your own Grok Bot computer, in its X tab. Leave other tabs alone and never read cookies. If you aren't Grok Bot or that browser isn't signed in to X, say so and don't use another browser."
+        "Use only the browser on your own Grok Bot computer, in its X tab. Leave other tabs alone and never read cookies. Never use the X plugin or the X API, which spend the user's own X credits. If you aren't Grok Bot or that browser isn't signed in to X, say so and don't use another browser."
     } else if id == "other" {
         "Use only the browser the user signed in to X for you, in its X tab. Leave other tabs alone and never read cookies."
     } else {

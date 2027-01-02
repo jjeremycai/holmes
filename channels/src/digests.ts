@@ -3,6 +3,7 @@ import { constants, chmodSync, lstatSync, mkdirSync, openSync, closeSync } from 
 import { open, readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { createHash } from "node:crypto"
+import { digestEmail } from "./email.ts"
 
 export type Channel = "telegram" | "slack" | "sms" | "photon" | "linq" | "email"
 export type Digest = { id: string; body: string }
@@ -72,7 +73,7 @@ export function isPhone(channel: Channel) {
 // untrusted quoted posts from turning into Slack user or broadcast mentions.
 export function pages(digest: Digest, channel: Channel, sender = DEFAULT_SENDER) {
   let text = digest.body.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)")
-  if (channel === "email") return [text]
+  if (channel === "email") return [digestEmail(digest).text]
   if (channel === "slack") {
     text = text
       .replaceAll("&", "&amp;")
@@ -98,6 +99,14 @@ export function pages(digest: Digest, channel: Channel, sender = DEFAULT_SENDER)
   })
 }
 
+/** What is known about an email an agent sends. Holmes can't see the mailbox. */
+export const AGENT = {
+  waiting: "waiting for your agent",
+  given: "given to your agent, not confirmed",
+  sent: "sent, as reported by your agent",
+  unsent: "not sent, as reported by your agent",
+} as const
+
 export class Store {
   private db: Database
   constructor(home: string) {
@@ -119,18 +128,63 @@ export class Store {
       );
       CREATE TABLE IF NOT EXISTS preferences (
         target TEXT PRIMARY KEY, paused INTEGER DEFAULT 0, digest TEXT, page INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS outbox (
+        id TEXT PRIMARY KEY, kind TEXT, recipient TEXT, subject TEXT, body TEXT,
+        mark TEXT, waiting INTEGER DEFAULT 1, given INTEGER DEFAULT 0
       );`)
   }
-  claim(id: string, channel: Channel, digest: string, kind: string, note = "") {
-    return (
-      this.db.run(
+  /**
+   * Reserve one message. Only `again` reopens it, and only when it is known that
+   * nothing was sent: it was refused, or it is still waiting here for the agent.
+   */
+  claim(id: string, channel: Channel, digest: string, kind: string, note = "", again = false) {
+    return this.db.transaction(() => {
+      if (again) {
+        const queued = this.db.run("DELETE FROM outbox WHERE id=? AND waiting=1", [id]).changes
+        this.db.run("DELETE FROM events WHERE id=? AND (status='refused' OR ?)", [id, queued])
+      }
+      return this.db.run(
         "INSERT OR IGNORE INTO events (id,channel,digest,kind,status,note) VALUES (?,?,?,?,?,?)",
         [id, channel, digest, kind, "pending", note],
       ).changes === 1
-    )
+    }).immediate()
   }
-  finish(id: string, status: "accepted" | "uncertain" | "saved") {
+  finish(id: string, status: "accepted" | "uncertain" | "refused" | "saved" | (typeof AGENT)[keyof typeof AGENT]) {
     this.db.run("UPDATE events SET status=? WHERE id=?", [status, id])
+  }
+  /** Leave an email for the agent. A newer one of the same kind takes the place of one still waiting. */
+  queue(id: string, kind: "digest" | "bookmarks", to: string, mail: { subject: string; text: string }, mark = "") {
+    this.db.transaction(() => {
+      this.db.run("UPDATE events SET status='replaced by a newer email' WHERE id IN (SELECT id FROM outbox WHERE kind=? AND waiting=1 AND id<>?)", [kind, id])
+      this.db.run("DELETE FROM outbox WHERE kind=? AND waiting=1", [kind])
+      this.db.run("INSERT OR REPLACE INTO outbox(id,kind,recipient,subject,body,mark) VALUES(?,?,?,?,?,?)",
+        [id, kind, to, mail.subject, mail.text, mark])
+      this.finish(id, AGENT.waiting)
+    })()
+  }
+  /** Marked as given before it leaves, so a crash can't hand it out twice. */
+  handOut(to: string) {
+    return this.db.transaction(() => {
+      const mail = this.db.query<{ id: string; subject: string; body: string }, [string]>(
+        "SELECT id,subject,body FROM outbox WHERE waiting=1 AND given<3 AND recipient=? ORDER BY rowid LIMIT 1").get(to)
+      if (!mail) return
+      this.db.run("UPDATE outbox SET waiting=0, given=given+1 WHERE id=?", [mail.id])
+      this.finish(mail.id, AGENT.given)
+      return mail
+    }).immediate()
+  }
+  /** An email that definitely wasn't sent can be handed out again, three times at most. */
+  reportMail(id: string, sent: boolean) {
+    return this.db.transaction(() => {
+      const mail = this.db.query<{ kind: string; mark: string }, [string]>(
+        "SELECT kind,mark FROM outbox WHERE id=? AND waiting=0").get(id)
+      if (!mail) return
+      if (sent) this.db.run("DELETE FROM outbox WHERE id=?", [id])
+      else this.db.run("UPDATE outbox SET waiting=1 WHERE id=?", [id])
+      this.finish(id, sent ? AGENT.sent : AGENT.unsent)
+      return mail
+    }).immediate()
   }
   state(target: string) {
     return this.db
@@ -166,7 +220,7 @@ export class Store {
       .query(
         inbox
           ? "SELECT created,channel,digest,note FROM events WHERE kind='reply' ORDER BY rowid DESC LIMIT 50"
-          : "SELECT created,channel,digest,status FROM events WHERE kind='digest' ORDER BY rowid DESC LIMIT 50",
+          : "SELECT created,channel,digest,status FROM events WHERE kind IN ('digest','bookmarks') ORDER BY rowid DESC LIMIT 50",
       )
       .all()
   }

@@ -1,6 +1,6 @@
 import type { Channel } from "./digests.ts"
 import type { Env } from "./credentials.ts"
-import { parseEmailFrom, parseHttpsWorkerUrl } from "./adapters.ts"
+import { emailProvider, parseEmailFrom, parseHttpsWorkerUrl } from "./adapters.ts"
 
 // Only fixed read-only provider endpoints. Never forward redirects, payloads,
 // credential-bearing URLs or exception messages to the browser.
@@ -21,9 +21,16 @@ export async function probe(channel: Channel, e: Env, request: typeof fetch = fe
   switch (channel) {
     case "email": {
       const sender = parseEmailFrom(e.HOLMES_EMAIL_FROM)
-      const provider =
-        e.HOLMES_EMAIL_PROVIDER?.trim() ||
-        (e.HOLMES_EMAIL_WORKER_URL?.trim() ? "cloudflare" : "resend")
+      const provider = emailProvider(e)
+      if (provider === "cloudflare-api") {
+        const { success, result } = await read("https://api.cloudflare.com/client/v4/accounts/" +
+          e.HOLMES_CLOUDFLARE_ACCOUNT_ID + "/email/sending/limits", "Bearer " + e.HOLMES_CLOUDFLARE_API_TOKEN)
+        if (success !== true || !result) throw Error()
+        const who = result.recipient_mode === "verified_only" ? " It only sends to addresses verified in your Cloudflare account."
+          : result.recipient_mode === "arbitrary" ? " It can send to any address." : ""
+        const full = result.usage?.over_quota === true ? " Today's sending limit is used up." : ""
+        return "Cloudflare connected." + who + full + " The sender's domain and the token's permission to send are unverified."
+      }
       if (provider === "cloudflare") {
         const workerUrl = parseHttpsWorkerUrl(e.HOLMES_EMAIL_WORKER_URL)
         if (!e.HOLMES_EMAIL_WORKER_KEY || !/^\S{16,4096}$/.test(e.HOLMES_EMAIL_WORKER_KEY)) throw Error()

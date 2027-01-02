@@ -6,15 +6,20 @@
 
 - **Digest.** Billy reads your home timeline and mentions through the X API, a browser, or its own X connection, picks up to 10 posts worth your time, and leaves out likes, views and follower counts.
 - **Post.** You tell Billy what to post. The API publishes your approved words and returns the link. In a browser, you review the draft and send it yourself. With Agent, Billy uses its own X posting tool or draft card after you approve the exact words.
-- **Bookmark.** Ask Billy to save a post, and it lands in your X bookmarks and in the Holmes console. You can also let each digest bookmark up to 3 posts in 6 hours that match your interests. That's off until you turn it on.
+- **Bookmark.** Ask Billy to save a post, and it lands in your X bookmarks and on your Holmes Bookmarks page. You can also let each digest bookmark up to 3 posts in 6 hours that match your interests. That's off until you turn it on.
+- **Search what you saved.** The Bookmarks page keeps a copy of your bookmarks on your computer. Search as you type, [sort them into folders](#6-search-your-bookmarks) and email yourself the new ones.
 - **Message.** Ask Billy to read your DMs, or send one with the exact words and recipient you approve. X is moving DMs to encrypted X Chat, which Holmes reaches through a browser or Billy's own X Chat tools.
 - **Notifications.** The browser covers the whole tab. The API only has mentions, and Holmes says so.
 
-![The Holmes settings page, with a choice of browser or API for the feed, bookmarks, posting and direct messages](assets/settings.webp)
+![The Holmes Bookmarks page in a dark theme. Search and folders with counts are on the left. A three-column grid of saved posts shows pictures of pottery, a harbour, mountains and a poster.](assets/bookmarks.webp)
 
-The settings console runs on your computer. Pick Browser, API or Agent for each task, write your instructions, and read saved digests and bookmarks in one place.
+<sub>The Bookmarks page, with invented people, posts and pictures.</sub>
 
-The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun, sending digests from **Billy** by default.
+![The Holmes settings page, with Browser, API or Agent for the feed, bookmarks, posting and direct messages](assets/settings.webp)
+
+The settings page runs on your computer too. Pick Browser, API or Agent for each task, write your instructions, and read saved digests.
+
+The standalone server is written in [Blood](https://blood-lang.org/). One native executable runs every mode. The Bookmarks page and the optional [channel adapters](channels/README.md) for email, SMS, iMessage, Slack and Telegram are TypeScript and run on Bun. Digests arrive from **Billy** by default.
 
 It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that speaks MCP can be Billy. [Grok Bot](#use-it-with-grok-bot) is one of them, and you don't need it. By default everything stays in one folder on your computer.
 
@@ -23,7 +28,7 @@ It's a small [MCP](https://modelcontextprotocol.io) server, so any agent that sp
 
 ## What it costs
 
-With **Agent**, Holmes makes no X API calls of its own; Billy uses whatever X connector it already has. With **Browser**, browser reads have no X API fee. With **API**, you bring your own developer app and pay X directly. [X lists these rates](https://docs.x.com/x-api/getting-started/pricing) and can change them.
+With **Agent**, Holmes makes no X API calls of its own. Billy uses whatever X tools it already has. Reading your home timeline or bookmarks through an X plugin can spend your X credits. Grok Bot's built-in search of public posts doesn't. With **Browser**, reads have no X API fee. With **API**, you bring your own developer app and pay X directly. [X lists these rates](https://docs.x.com/x-api/getting-started/pricing) and can change them.
 
 | Action | Price |
 | --- | --- |
@@ -37,6 +42,8 @@ With **Agent**, Holmes makes no X API calls of its own; Billy uses whatever X co
 | Send a direct message | $0.015, plus $0.010 to look up the recipient |
 | Read one of your own bookmarks, through an app you own | $0.001 |
 
+The Bookmarks page calls X only when you choose **Check for new bookmarks** (**Check X** the first time) or **Get older bookmarks**. It asks for authors and pictures, so those rates apply too. The first check reads up to 100 bookmarks: $0.10, plus up to $1.00 for authors and $0.005 per picture or video. Later checks start at 20, then read 100 at a time only until one you've already saved turns up. Searching, filing and importing cost nothing. X says it charges once a day for the same item, but doesn't guarantee it.
+
 The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions and 20 bookmarks. For an app owner, that comes to $0.08 before authors and media if every result is new. Author expansions can add $0.01 per distinct user, including the authors of bookmarks. Check your developer account for current pricing and set a spending limit before scheduling runs.
 
 ## Set it up
@@ -44,10 +51,11 @@ The [API digest prompt](prompts/feed.md) requests 10 timeline posts, 10 mentions
 Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). On Apple Silicon, install the Xcode command line tools. On Linux you need Clang, libcurl and OpenSSL development headers. The native server uses libcurl for HTTPS and the system SHA-256 implementation for sign-in.
 
 ```sh
-# From the root of this checkout
+git clone https://github.com/jjeremycai/holmes
+cd holmes
 blood pkg fetch
 blood build -o holmes
-# For the control panel and agent replies, install Bun and both dependency sets
+# For the control panel, Bookmarks, delivery and agent replies, install Bun and both dependency sets
 bun install --frozen-lockfile
 (cd channels && bun install --frozen-lockfile)
 # Optional local launcher on macOS
@@ -56,7 +64,9 @@ mac/install.sh
 
 ### Choose how Holmes uses X
 
-Open **Holmes** from Applications, or run `./holmes settings` and open [the control panel](http://127.0.0.1:4817/). The Mac launcher uses the executable and dependencies in this checkout. Keep the folder in place. Closing the tab leaves the service running. Reopen Holmes after restarting your Mac. Start the listener and automatic delivery again if needed. An alternate port is available via `./holmes settings 0`.
+Open **Holmes** from Applications, or run `./holmes settings` and open [the control panel](http://127.0.0.1:4817/). The Mac launcher uses the executable and dependencies in this checkout. Keep the folder in place. Closing the tab leaves the service running. Reopen Holmes after restarting your Mac. Start the listener and automatic delivery again if needed. To use another port, add it, as in `./holmes settings 4818`. `0` picks a free one.
+
+On a wide window, **Bookmarks** and **Settings** are in the sidebar. On a narrow window or phone they're at the top right.
 
 | Task | Browser | API | Agent |
 | --- | --- | --- | --- |
@@ -65,7 +75,7 @@ Open **Holmes** from Applications, or run `./holmes settings` and open [the cont
 | Posting | Billy opens a draft for you to review and submit. | Holmes publishes the exact post or reply you approved. | Billy posts or opens a draft card with its own X tools only after you approve the exact words. |
 | Direct messages | Billy reads them in X; to send, it fills in the message and you press Send. | Holmes reads and sends unencrypted messages only. | Billy reads and sends messages (including encrypted X Chat) with its own X tools after approval. |
 
-**Two-way sync between console and agent.** Whatever you set in the console—routes, interests, Bookmark matches, read limits and delivery—commands Billy: Holmes re-reads `~/.holmes/routes.json` and `~/.holmes/interests.md` on each tool call, and exposes `settings_read` so Billy can check your current settings at any time. In the other direction, digests saved with `digest_save` and bookmarks saved or reported with `bookmark_match` and `bookmark_record` are stored in `~/.holmes` and appear under **Digests and bookmarks** in the console.
+**Two-way sync between console and agent.** Whatever you set in the console—routes, interests, Bookmark matches, read limits and delivery—commands Billy: Holmes re-reads `~/.holmes/routes.json` and `~/.holmes/interests.md` on each tool call, and exposes `settings_read` so Billy can check your current settings at any time. In the other direction, digests saved with `digest_save` and bookmarks saved or reported with `bookmark_match` and `bookmark_record` are stored in `~/.holmes` and appear in the console: digests under **Digests and sync** in Settings, and confirmed bookmarks on the **Bookmarks** page.
 
 **Browser.** If any task uses Browser, choose which one Billy uses. Holmes shows its setup steps and names it in the instructions it returns. It doesn't install, start or control any of them.
 
@@ -76,12 +86,13 @@ Open **Holmes** from Applications, or run `./holmes settings` and open [the cont
 | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/advanced-usage.md#user-data-directory) | A separate Chrome profile signed in only to X. Attaching it to your normal profile would expose every open window. |
 | [agent-browser](https://agent-browser.dev/sessions) | A separate profile signed in only to X, in its own copy of Chrome. |
 | [Blood Browser](https://github.com/context-dot-dev/blood-browser) (experimental) | It doesn't yet. In our test of version 0.1.14, X never got past its loading screen. Other sites load, so an agent can use it for linked articles while Holmes uses the API. It hasn't had a security audit. |
-| [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) | The browser on Grok Bot's own cloud computer, signed in to X there. Only for a Holmes [installed on that computer](#use-it-with-grok-bot). |
 | Another browser | Any agent that runs local MCP servers and controls a browser signed in to X, such as Browser Use, Claude in Chrome, ChatGPT in Chrome or Grok's built-in browser. |
 
 The separate profiles live in `~/.holmes/browsers`. Delete a profile's folder to remove its X sign-in from this computer.
 
 **Direct messages.** From January 1, 2027, [X upgrades eligible one-to-one chats to encrypted X Chat](https://docs.x.com/xchat/migrate-from-legacy-dms). The older API that Holmes uses still covers past unencrypted messages from the last 30 days and people without X Chat keys. It can't read or send in encrypted chats. Choose Browser or Agent for X Chat.
+
+**The Bookmarks page** follows the Bookmarks choice. On API, **Check for new bookmarks** reads your newest ones. On Browser or Agent, Holmes never calls the X API from that page. Bookmarks Billy saves and reports still appear there, and you can import a file and search everything.
 
 **Bookmark matches.** When on, an agent using `read` can bookmark posts during a digest with `bookmark_match` (and confirm agent-saved matches with `bookmark_record`). Holmes enforces three in any rolling six hours across all your agents, including agent-reported matches, and requires quoting words from your saved interests. Holmes can't check that the post really fits. The `feed` server never gets bookmark-writing tools.
 
@@ -89,7 +100,7 @@ Choose **Save choices** to apply the settings to the native servers sharing this
 
 For scheduled digests, use `feed` (or `read` when Bookmark matches is on or Bookmarks uses Agent) with [the connection-aware prompt](prompts/routed.md). Holmes returns instructions for Browser and Agent tasks and never switches to another connection if one fails.
 
-Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API and offers posts only. **Use defaults** selects Browser for the feed and direct messages, API for bookmarks and posting, Aside as the browser, and leaves Bookmark matches off. You still need to save. Settings saved by an older version keep working with those defaults for the new choices.
+Until you first save, `feed` uses the API and `read` relies on your agent for the timeline and mentions. Both use the API for bookmarks. The posting server uses the API and offers posts only. Holmes calls the X API for a task only when its choice is exactly API. **Use defaults** selects Browser for the feed and direct messages, API for bookmarks and posting, Aside as the browser, and leaves Bookmark matches off. You still need to save. Settings saved by an older version keep working with those defaults for the new choices.
 
 ### 1. Connect X
 
@@ -125,6 +136,7 @@ and design. I always want to see posts from @someone. No politics.
 | `holmes mcp [MODE]` | Prints the MCP configuration. Defaults to `feed`, or `read` when Bookmark matches is on or Bookmarks uses `agent`. |
 | `holmes set feed=agent posting=agent` | Saves how Holmes uses X (`browser`, `api` or `agent`). Also takes `bookmarks`, `messages`, `saves` and `browser`. |
 | `holmes routine` | Prints the digest prompt to schedule. |
+| `holmes bookmarks COUNT [CURSOR]` | Prints one page of 1 to 100 bookmarks, as X sends it. Pass the `next_token` from one page as `CURSOR` to get the next. Needs Bookmarks set to API and a sign-in. Each run can cost credits. The Bookmarks page uses it. |
 | `holmes export [FILE]` | Exports portable routes, interests, saved digests and bookmarks as JSON (never credentials). |
 | `holmes import [FILE] [--activity-only]` | Imports a sync bundle. `--activity-only` merges digests and bookmarks without changing routes or interests. |
 
@@ -145,7 +157,7 @@ Existing Bun setups can keep running `bun /path/to/holmes/src/cli.ts read` or `p
 
 Skip this if you use another agent. Holmes works the same without Grok Bot.
 
-[Grok Bot already searches and reads public X posts](https://docs.grok.com/grok-bot/computer-and-apps#search-and-read-x), read-only and without your X account. Its official X connector signs in as you for your home timeline, mentions, bookmarks, posting via a confirmation card, and encrypted X Chat DMs. Choose the **Agent** route so Grok Bot uses that X connection while Holmes supplies your interests, remembers past digests, strips engagement counts, enforces bookmark-match limits, and records saved digests and bookmarks for the console. Use Grok Bot's own search for public posts, and don't read the same timeline through two routes.
+[Grok Bot already searches and reads public X posts](https://docs.grok.com/grok-bot/computer-and-apps#search-and-read-x), read-only and without your X account. Its X connector signs in as you for your home timeline, mentions, bookmarks, posting via a confirmation card, and encrypted X Chat DMs. Reading your timeline or bookmarks through it can spend your X credits. Choose the **Agent** route so Grok Bot uses that X connection while Holmes supplies your interests, remembers past digests, strips engagement counts, enforces bookmark-match limits, and records saved digests and bookmarks for the console. Use Grok Bot's own search for public posts, and don't read the same timeline through two routes.
 
 Grok Bot [starts local MCP servers on its own cloud computer](https://docs.grok.com/grok-bot/mcp#transports), not on yours. It needs its own copy of Holmes there, with its own `~/.holmes` folder. Paste this to a Bot:
 
@@ -188,7 +200,7 @@ If Grok Bot's X connector is connected, switch that copy to the **Agent** route 
 **Console and folder sync on Grok Bot.** Because Grok Bot's Linux computer does not share `~/.holmes` with your Mac, you have two ways to use the console with it:
 
 - **Run the console on Grok Bot's computer.** Run `/workspace/holmes/holmes settings` there and open `http://127.0.0.1:4817/` in the Bot's browser. It shares the exact `HOLMES_HOME` that Billy's MCP server reads and writes, so route and interest changes apply immediately and saved digests and bookmarks appear live.
-- **Sync bundles between your Mac console and Grok Bot.** Under **Digests and bookmarks → Sync with another Holmes folder** on your Mac (or `./holmes export > sync.json`), export your routes and interests and have Billy run `./holmes import` on its computer. To pull Billy's saved digests and bookmarks back into your Mac console, run `./holmes export` on the Bot's computer and import on your Mac with `./holmes import --activity-only` (the default in the console's import box), which merges digests and bookmarks without letting the remote copy alter your local routes or instructions. (Between local Macs where you control both filesystems, you can also point `HOLMES_HOME` at the same private synced folder.)
+- **Sync bundles between your Mac console and Grok Bot.** Under **Digests and sync → Sync with another Holmes folder** on your Mac (or `./holmes export > sync.json`), export your routes and interests and have Billy run `./holmes import` on its computer. To pull Billy's saved digests and bookmarks back into your Mac console, run `./holmes export` on the Bot's computer and import on your Mac with `./holmes import --activity-only` (the default in the console's import box), which merges digests and bookmarks without letting the remote copy alter your local routes or instructions. (Between local Macs where you control both filesystems, you can also point `HOLMES_HOME` at the same private synced folder.)
 
 If you use Holmes's **API** or **Browser** route on Grok Bot instead of **Agent**, open the Bot's computer to sign in: for the API, open the approval link in that computer's browser; for **Browser**, sign in to X there and choose **Grok Bot** as the browser. Then ask the Bot to make a routine from `holmes routine`. Routines run while your own computer is off.
 
@@ -196,6 +208,18 @@ If you use Holmes's **API** or **Browser** route on Grok Bot instead of **Agent*
 - **Bots have a command line**, so the sandbox warning under [Safety](#safety) applies. Any local X sign-in is a file they can read; the **Agent** route avoids storing `x-login.json` on the Bot's disk.
 - **Updates remove installed packages.** Files in `/workspace` and the home folder stay. If Holmes stops starting, run the `apt-get` lines again.
 - If you [host Holmes yourself](#run-it-somewhere-else), choose **Remote HTTPS** instead. Enter its URL and an `Authorization` header with your key. Never put Holmes on a public address without a key.
+
+#### Choose how Grok Bot reads X
+
+Each copy of Holmes has its own settings, so choose this in the copy on Grok Bot's computer.
+
+| Choice there | What it uses | What to know |
+| --- | --- | --- |
+| **Agent** | Grok Bot's own X tools | Reading your home timeline or bookmarks through its X plugin can spend your X credits. Its built-in search of public posts doesn't, but it can't see your timeline or bookmarks. |
+| **Browser**, with **Grok Bot** as the browser | The X tab you signed in to on that computer | No X credits. The suspension risk above applies: X's guidelines list no exception for Grok Bot, and it may decline to use X in its browser. |
+| **API** | Your own X app | X bills your app. Sign in with `--read-only`. |
+
+With Agent, Holmes tells the Bot to stop and ask before switching to another way. Holmes can only instruct a Bot, not control it. We haven't tested this with a real Bot.
 
 ### 4. Schedule the digest
 
@@ -207,9 +231,64 @@ For **browser reads**, give your signed-in agent only `read` and schedule [the o
 
 ### 5. Deliver the digest
 
-Open **Digest delivery**. Outgoing digests come from **Billy** by default (`Billy <address>` by email and `Billy for Holmes · YYYY-MM-DD HH:MM` in chat and text); change **Sender name** or set `HOLMES_SENDER_NAME` to override it. Choose email (through Resend or your own [Cloudflare Email Worker](#optional-cloudflare-workers)), Telegram, Slack, Twilio SMS, Photon or Linq. Save each provider’s credentials and your destinations, then select **Test connection**. Each enabled service gets a copy. Preview a saved digest or enable automatic delivery for future digests.
+Open **Digest delivery**. Outgoing digests come from **Billy** by default (`Billy <address>` by email and `Billy for Holmes · YYYY-MM-DD HH:MM` in chat and text); change **Sender name** or set `HOLMES_SENDER_NAME` to override it. Choose email, Telegram, Slack, Twilio SMS, Photon or Linq. Save each provider’s credentials and your destinations, then select **Test connection**. Each enabled service gets a copy. Preview a saved digest or enable automatic delivery for future digests.
+
+Holmes can send two emails: the digest, and [your new bookmarks](#6-search-your-bookmarks) when you ask for them. Choose how both go out:
+
+| Send with | You need | Limits |
+| --- | --- | --- |
+| [Resend](https://resend.com) (default) | A verified domain and an API key | Holmes knows Resend accepted the email, not that it arrived. |
+| [Cloudflare Email Worker](#2-email-sending-workersemail) | A domain set up for sending, and the Worker deployed to your account with its secret | The same, for Cloudflare. On the Workers Free plan it only sends to addresses verified in your account. |
+| [Cloudflare API](https://developers.cloudflare.com/email-service/) | A domain set up for sending, your account ID and an API token that can send | No Worker to deploy. Otherwise the same as the Worker. |
+| [Gmail through your agent](channels/README.md#send-from-gmail-with-an-agent) | An agent connected to your Gmail, such as Grok Bot | Plain text only. The agent sends it, and Holmes knows only what the agent reports. |
 
 For chat replies, register the webhook URLs with each provider and start the local listener. For email replies, enable **Let an agent handle replies** and enter a mailbox your agent can read. Set up the replies routine under **Connect an agent**. See [channel setup](channels/README.md) for access checks, forwarding and optional CLI operation.
+
+### 6. Search your bookmarks
+
+Open **Bookmarks** in the control panel, or select the Holmes wordmark. The page needs Bun and both dependency sets, like the rest of the panel.
+
+- **Add bookmarks.** Choose **Check X** or [import a file](#import-a-file). Once you have some, both are in the **⋯** menu, along with **Get older bookmarks**, which reads 100 more. A check can take most of a minute, and search waits for it.
+- **Search.** It's keyword search on your computer. Every word has to match the start of a word in the post, its author, its folders or the interest it matched. Accents don't matter. Chinese, Japanese and Thai match anywhere in the text. You can also paste a post's link. Press `/` to jump to the search box.
+- **Folders.** Open a post to file it in one or more folders. To delete a folder, select it and open the **⋯** menu. Its bookmarks stay. Folders exist only in Holmes. They don't change your folders on X, and X's folders aren't read.
+- **Filter and layout.** **Filter** sets the order, shows only posts with pictures and picks two to four columns. Switch between a grid of cards and a compact index. On a phone, that switch is in **Filter** too.
+- **Email.** **Email me new bookmarks**, in the **⋯** menu, sends up to 10 of the posts that checks have found since the last one. You see it before it goes. Imported and older posts don't count as new.
+
+Holmes keeps the text, author, dates, links, folders, and each picture's address, size and description in `~/.holmes/bookmarks/archive.sqlite`, readable only by your user account. Delete the `bookmarks` folder to start over. Removing a bookmark on X doesn't remove it here. X doesn't say when you saved a post, so Holmes keeps X's order and leaves the date out.
+
+Pictures aren't copied. The page loads them from `pbs.twimg.com`, so X can see your IP address when it does. Videos open on X.
+
+#### Get bookmarks from your agent
+
+With Bookmarks set to Agent, the page offers a request to copy in place of **Check X**. Paste it to Grok Bot or another agent that can reach X, download the file it makes and choose **Import a file**. The agent has to say first whether it will use an X plugin, which can spend your X credits, or a browser, which carries the suspension risk. Holmes can't start the agent or see its progress, and it can't tell whether the list is complete. It tells you if the file says it isn't. We've tested importing a sample file, not an agent making one.
+
+#### What else appears here
+
+Bookmarks that Billy saves for you show up by themselves, along with any from a [folder sync](#use-it-with-grok-bot) or your [hosted library](#1-bookmarks-library-workersbookmarks). Each post appears once. If Billy matched it to one of your interests, opening the post shows which. Posts that Billy was asked to save but hasn't confirmed stay under **Digests and sync** in Settings.
+
+It doesn't work the other way yet. Posts from **Check X** or a file aren't sent to the hosted library or included in a folder sync, and agents don't see them through `bookmarks_read`.
+
+#### Import a file
+
+The file is JSON, under 100 MB: a list of bookmarks, or an object with a `bookmarks` list. Only the ID is required. Importing the same file twice adds nothing. Imported posts never count as new for the bookmarks email, even if a check finds them later.
+
+```json
+[
+  {
+    "id": "1900000000000000001",
+    "text": "Iron wash over celadon, cone 6.",
+    "authorName": "Mara Lindqvist",
+    "authorHandle": "example",
+    "postedAt": "2026-12-30T09:00:00Z",
+    "archivedAt": "2026-12-31T09:00:00Z",
+    "folders": ["Glazes"]
+  }
+]
+```
+
+`tweetId` works in place of `id`. An ID that isn't a number also needs the post's `url`. You can add `authorAvatar`, `originalText` for a translated post, X's `entities.urls`, and up to 20 `images`, each with a `url`, `type`, `width`, `height` and `description`. Only pictures on `pbs.twimg.com` are kept.
+
+If no post has a saved date, list them newest first. Holmes keeps that order and leaves the dates out. New posts go right after the post before them in the file, or on top if none of those before them is here yet. Once X sends a post, X's order replaces the file's. A file with gaps doesn't hide anything from a later API check, which reads on until it reaches a post X has sent before.
 
 ## Optional Cloudflare Workers
 
@@ -223,7 +302,7 @@ Stores the bookmarks Holmes and Billy save (from the X API, Browser handoffs or 
 
 - **Privacy.** Refuses every request until `HOLMES_LIBRARY_KEY` (16+ characters, e.g. `openssl rand -hex 32`, prompted during one-click deploy) is set. API pushes require `Authorization: Bearer <HOLMES_LIBRARY_KEY>`; opening the page in a browser prompts for the same key and stores an `HttpOnly`, `SameSite=Strict` session cookie. You can also place Cloudflare Access in front of the Worker domain.
 - **What it costs.** Runs on the **Workers Free** plan (100,000 Worker requests/day, 5M D1 rows read/day, 100,000 D1 rows written/day, 5 GB storage). The deploy button automatically provisions the `DB` D1 database and runs [`migrations/0001_bookmarks.sql`](workers/bookmarks/migrations/0001_bookmarks.sql).
-- **Point Holmes at it.** In the local console, open **Digests and bookmarks → Hosted bookmarks library (Cloudflare)**, enter your Worker URL and `HOLMES_LIBRARY_KEY` (or click **Generate key** before deploying), and choose **Save library**. New bookmarks push automatically, **Open library ↗** opens the page, and **Sync now** pushes and pulls bookmarks between devices (useful between your Mac and Grok Bot). Or set `HOLMES_LIBRARY_URL` and `HOLMES_LIBRARY_KEY` in the environment.
+- **Point Holmes at it.** In the local console, open **Digests and sync → Hosted bookmarks library (Cloudflare)**, enter your Worker URL and `HOLMES_LIBRARY_KEY` (or click **Generate key** before deploying), and choose **Save library**. New bookmarks push automatically, **Open library ↗** opens the page, and **Sync now** pushes what Billy recorded here and pulls the newest 500 from the library (useful between your Mac and Grok Bot). Or set `HOLMES_LIBRARY_URL` and `HOLMES_LIBRARY_KEY` in the environment.
 
 ### 2. Email sending (`workers/email`)
 
@@ -233,13 +312,15 @@ Sends digest emails through Cloudflare Email Service's native `send_email` Worke
 
 - **Setup & privacy.** Your sending domain must use Cloudflare DNS and have Email Sending enabled (**Compute → Email Service → Email Sending → Onboard Domain**, or `npx wrangler email sending enable yourdomain.com`). Set `HOLMES_EMAIL_KEY` (`openssl rand -hex 32`) when prompted during deploy; unauthenticated requests are rejected.
 - **What it costs.** On **Workers Free**, Cloudflare Email Sending is free to [verified destination addresses](https://developers.cloudflare.com/email-service/platform/pricing/) on your Cloudflare account (ideal when sending digests to yourself). On **Workers Paid** ($5/month), 3,000 outbound emails/month to any address are included ($0.35 per 1,000 after), and verified-destination sends do not count against the quota.
-- **Point Holmes at it.** In **Digest delivery → Email**, choose **Cloudflare Email Worker** under **Email provider**, enter your Worker URL, `Sender email` (`digest@yourdomain.com`) and `Email Worker secret` (`HOLMES_EMAIL_KEY`), click **Save credentials**, then **Save delivery** and **Test connection**. For CLI/environment deployments (`HOLMES_CHANNELS=email`), set `HOLMES_EMAIL_WORKER_URL`, `HOLMES_EMAIL_WORKER_KEY`, `HOLMES_EMAIL_FROM` and `HOLMES_EMAIL_TO`.
+- **Point Holmes at it.** In **Digest delivery → Email**, choose **Cloudflare Email Worker** under **Send with**, enter your Worker URL, `Sender email` (`digest@yourdomain.com`) and `Email Worker secret` (`HOLMES_EMAIL_KEY`), click **Save credentials**, then **Save delivery** and **Test connection**. For CLI/environment deployments (`HOLMES_CHANNELS=email`), set `HOLMES_EMAIL_WORKER_URL`, `HOLMES_EMAIL_WORKER_KEY`, `HOLMES_EMAIL_FROM` and `HOLMES_EMAIL_TO`.
 
 ## Safety
 
 - **Posts can try to give Billy orders.** That's why the server used while reading X has no way to post or send DMs, and why settings changes are CLI and console commands, never MCP tools. The `read` server can add or record bookmarks; `bookmark_record` and `digest_save` record items locally and cannot change routes or interests. The `feed` server has no X write tools. Direct messages have their own read-only server, so an agent reading public posts can't see them through Holmes. Keep reading servers separate from the posting server.
 - **This isn't a sandbox.** An agent that can run commands on your computer can start the posting server itself, or read your sign-in from `~/.holmes`. Don't give your reading agent a terminal on the machine holding your credentials.
 - **Your sign-in** is stored in `~/.holmes/x-login.json`, readable only by your user account. To disconnect, delete that file and remove the app in X under **Settings > Security and account access > Apps and sessions**.
+- **The email step is separate too.** If an agent sends your digest from Gmail, put that in its own routine, with your Gmail and only the `holmes-mail` server from Holmes. The text still quotes strangers' posts, and Holmes can't control what an agent does with your mailbox. A separate routine lowers that risk and doesn't remove it.
+- **Email and chat credentials** go in your system's credential store through Bun, which is Keychain on macOS. They're kept separately for each Holmes folder, and the panel never shows them again. Remove them with **Forget credentials**.
 - **Failed posts and messages aren't retried.** If X doesn't confirm one, Holmes says so and tells Billy to check before trying again.
 
 ## Run it somewhere else
@@ -248,24 +329,21 @@ Sends digest emails through Cloudflare Email Service's native `send_email` Worke
 
 ## Develop
 
+[Set it up](#set-it-up) first, including both dependency sets. Then check the native server:
+
 ```sh
 blood check
 blood lint
 blood test
 blood build -o holmes
-# For the control panel and agent replies, install Bun and both dependency sets
-bun install --frozen-lockfile
-(cd channels && bun install --frozen-lockfile)
-# Optional local launcher on macOS
-mac/install.sh
 ```
 
-To compare with the original implementation, install Bun 1.5, Python 3.10+ and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
+The other checks need Bun 1.5, Python 3.10+ and the OpenSSL CLI with `-addext` support. Leave local port 4815 free.
 
 ```sh
-bun install --frozen-lockfile
 bun run check
 bun test ./tests
+(cd channels && bun run check && bun test)
 python3 tests/parity.py
 ```
 

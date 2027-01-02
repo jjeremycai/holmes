@@ -1,6 +1,7 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { route, channels } from "./adapters.ts"
+import { Notice } from "./bookmarks.ts"
 import { latest, pages, senderName, Store } from "./digests.ts"
 import { keychain } from "./credentials.ts"
 import { deliveryEnv } from "./preferences.ts"
@@ -48,7 +49,7 @@ async function main() {
     try {
       const results = await service.deliver(digest)
       console.log(JSON.stringify(results))
-      if (results.some((r) => r.status === "uncertain")) process.exitCode = 1
+      if (results.some((r) => r.status === "uncertain" || r.status === "refused")) process.exitCode = 1
     } finally {
       await service.close()
     }
@@ -86,7 +87,7 @@ try {
   const safe =
     /^(Missing or invalid [A-Z_]+|Set HOLMES_CHANNELS .+|Use (send|preview).+|Invalid port\.)$/
   console.error(
-    err instanceof Error && safe.test(err.message)
+    err instanceof Notice || (err instanceof Error && safe.test(err.message))
       ? err.message
       : "Holmes channels failed. Check local configuration and status.",
   )

@@ -4,7 +4,8 @@ namespace holmes
 // disk, so a new session or a second agent cannot start a fresh allowance.
 priv const SAVE_LIMIT: u64 = 3
 priv const SAVE_WINDOW: i64 = 21600000
-priv const BOOKMARK_CAP: u64 = 200
+// Agents and sync write here. The Bookmarks page moves it into its own archive, which has no limit.
+priv const BOOKMARK_CAP: u64 = 500
 
 @derive(std.Json)
 priv struct MatchArgs { post: str, interest: str, author: str = "", text: str = "" }
@@ -80,6 +81,13 @@ priv fn upsert_bookmark(entries: [BookmarkEntry], move next: BookmarkEntry) -> V
     out
 }
 
+priv fn has_bookmark(entries: [BookmarkEntry], id: str) -> bool {
+    for entry in entries {
+        if entry.id == id { return true }
+    }
+    false
+}
+
 priv fn read_bookmarks_unlocked(home: str) -> Vec<BookmarkEntry> needs { std.sys.Fs } fails { Problem } {
     let raw = optional_file(std.path.join(home, "bookmarks.json"), "[]")?
     std.json.decode<Vec<BookmarkEntry>>(raw) ?? fail problem("Invalid bookmarks.json.")
@@ -97,7 +105,8 @@ priv fn all_bookmarks(home: str) -> Vec<BookmarkEntry> needs { std.sys.Fs } fail
         if !seen && entries.len() < BOOKMARK_CAP {
             entries.push(BookmarkEntry {
                 id: saved.id.clone(), url: "https://x.com/i/web/status/${saved.id}",
-                kind: "match", route: "api", confirmed: true, at: saved.at
+                // The slot is taken before X answers, so this alone doesn't mean X saved it.
+                kind: "match", route: "api", confirmed: false, at: saved.at
             })
         }
     }
@@ -192,7 +201,7 @@ priv fn save_match(home: str, args: MatchArgs, r: Routes) -> str
     if r.bookmarks == "agent" {
         return agent_handoff("Not saved on X yet (${recent.len()} of $SAVE_LIMIT interest bookmarks in 6 hours). Bookmark https://x.com/i/web/status/$id with your own X bookmark tool now, verify it succeeded, then call bookmark_record with post=\"$id\" (and author and text if available) to confirm it for the console. Change nothing else on X.")
     }
-    handoff(r.browser, "Not saved yet. Bookmark https://x.com/i/web/status/$id and verify the saved state. Change nothing else.")
+    handoff(r.browser, "Not saved yet. Bookmark https://x.com/i/web/status/$id and verify the saved state. Then call bookmark_record with post=\"$id\" so it appears in Holmes. Change nothing else.")
 }
 
 priv fn record_bookmark(home: str, args: RecordArgs, r: Routes) -> str
